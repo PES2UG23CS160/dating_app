@@ -11,6 +11,8 @@ jobs:
         run: docker compose -f compose.yaml -f compose.test.yaml up --build --wait --wait-timeout 180 -d mailpit db backend frontend
       - name: Build browser verification
         run: docker compose -f compose.yaml -f compose.test.yaml build verify
+      - name: Build deployable image
+        run: docker build --tag unfold-deploy-check .
       - name: Two-session integration
         run: docker compose -f compose.yaml -f compose.test.yaml run --rm --no-deps verify
       - name: Logs

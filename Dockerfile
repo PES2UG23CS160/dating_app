@@ -18,4 +18,5 @@ COPY --from=java /app/target/unfold-0.1.0.jar app.jar
 USER unfold
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=65 -Djava.awt.headless=true"
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-8080}/api/health" || exit 1
 ENTRYPOINT ["java","-jar","app.jar"]

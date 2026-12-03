@@ -2,7 +2,7 @@
 
 **A small invitation. A real beginning.** A mobile-first dating MVP for the eLitmus product assignment. Someone proposes a list of six; a respondent contributes item one; the author chooses them by adding item two. The match opens with both attributed entries already saved, alongside private chat. Supported themes include music, food, quiet nights (for introverts/low-social-battery connections), books, films & shows, and games & hobbies.
 
-Built on the repository’s React/TypeScript, Spring Boot/JDBC, PostgreSQL and Docker Compose foundation. Existing migrations are preserved; `V3__invitation_lists.sql` and `V4__more_themes.sql` add and extend the invitation model. The previous mutual-like endpoints are removed from the active API.
+Built on the repository’s React/TypeScript, Spring Boot/JDBC, PostgreSQL and Docker Compose foundation. Existing migrations are preserved; V3–V6 add invitation lists, themes, usernames and private read state. The previous mutual-like endpoints are removed from the active API.
 
 ## Start locally
 
@@ -121,13 +121,17 @@ API calls use session cookies and `/api/csrf` tokens for mutations. Key routes:
 
 ## Deployment
 
-No authorized hosting target or credentials were provided; no public deployment is claimed. The repository includes a single-service root Dockerfile that bundles the frontend into Spring Boot, plus Render configuration. Use a JVM/container host with managed PostgreSQL:
+No hosting account or production credentials have been supplied, so there is no public URL yet. The root `Dockerfile` builds one image containing the React site and Spring Boot API, listens on `PORT` (default 8080), and checks `/api/health` against PostgreSQL. Flyway migrations run at startup. Store all application data, including uploaded photos, in a **separate managed PostgreSQL database with backups**; do not use the local Compose volume for production.
 
-1. Create an empty PostgreSQL database with backups; set `DB_URL=jdbc:postgresql://HOST:5432/DB?sslmode=require`, `DB_USER`, `DB_PASSWORD` and a random `JWT_SECRET` of at least 44 characters.
-2. Build the root Dockerfile and deploy its port 8080 (or the platform’s `PORT`). Migrations run on startup.
-3. Set `APP_MODE=production`, `COOKIE_SECURE=true`, `APP_ORIGIN=https://YOUR-HOST`, `ADMIN_EMAIL` and `SUPPORT_EMAIL`. Production disables demo login/reset; normal email signup remains enabled.
-4. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_AUTH=true`, `SMTP_TLS=true`, and a verified `SMTP_FROM`. Use a real mail service; do not expose Mailpit. Ensure SMTP egress is allowed by the host.
-5. Serve over HTTPS, verify `/api/health`, register and verify the moderator, and run acceptance checks against a disposable staging database before collecting real profiles. Establish privacy/support procedures and backups. Keep the demo on a separate instance for public evaluation.
+For a production Render service, create a Blueprint from this repository and select **`deploy/render-production.yaml`** in the Blueprint Path field. This blueprint uses a paid web-service plan because [Render blocks outbound SMTP ports 465 and 587 on free web services](https://render.com/articles/can-i-send-email-over-smtp-from-render). It prompts for secrets instead of storing them in Git. The root `render.yaml` remains a **separate fictional evaluator demo** on the free plan; without a real reachable SMTP provider, ordinary email registration on that demo is unavailable. Render permits [custom Blueprint file paths](https://render.com/docs/infrastructure-as-code).
+
+1. Create an empty managed PostgreSQL database with backups. Supply `DB_URL` in JDBC form, such as `jdbc:postgresql://HOST:5432/DB?sslmode=require`, plus `DB_USER` and `DB_PASSWORD`. Keep demo and production on different databases.
+2. Supply `APP_ORIGIN` as the exact public HTTPS origin, for example `https://unfold.example.com` with no trailing slash. Supply owned `ADMIN_EMAIL` and `SUPPORT_EMAIL` mailboxes. The blueprint sets `APP_MODE=production`, `COOKIE_SECURE=true` and generates `JWT_SECRET`.
+3. Supply a real SMTP provider: `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, and a verified `SMTP_FROM`. The blueprint uses port 587 with authentication and required STARTTLS; choose a provider and host plan that permit this egress. SMTP connections have five-second timeouts. Production refuses to start if the HTTPS origin, moderator/support mailboxes, or authenticated SMTP settings are missing.
+4. Review the Blueprint's resources and any charges before deploying. After it is live, check `https://YOUR-HOST/api/health` for `{"status":"ok"}` and `https://YOUR-HOST/api/config` for `"mode":"production"`. Register a normal account, follow its verification email, complete the profile, and test an invitation with a second account. `Try as Ananya/Dev` and demo reset must be absent. Register and verify the configured moderator mailbox to enable moderation.
+5. Before collecting real profiles, verify backups and restore access, establish support/privacy procedures, and test against a disposable staging database. For rollback, redeploy the previous image only after checking whether a new migration changed the database schema; application rollback does not undo Flyway migrations.
+
+For other container hosts, build with `docker build -t unfold:local .` and set the same environment variables. Serve the image over HTTPS on the platform's `PORT`; use a managed PostgreSQL instance and SMTP provider. The deployment image's health check probes `/api/health`. Keep `JWT_SECRET` stable across restarts or existing sessions will be invalidated. Never commit actual secrets or point a demo instance at production data.
 
 Native development: Node 22 (`npm ci`, `npm run dev` in `frontend`) and the Java version in `backend/pom.xml` (currently Java 25), Maven 3.9 (`mvn spring-boot:run`), plus a reachable PostgreSQL instance and SMTP server. Set the above variables; Vite proxies `/api` to localhost:8080.
 
