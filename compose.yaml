@@ -1,4 +1,8 @@
 services:
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - 127.0.0.1:8025:8025
   db:
     image: postgres:16-alpine
     environment:
@@ -15,6 +19,7 @@ services:
   backend:
     build: ./backend
     environment:
+      SMTP_HOST: mailpit
       DB_URL: jdbc:postgresql://db:5432/unfold
       DB_USER: unfold
       DB_PASSWORD: ${DB_PASSWORD}
@@ -42,6 +47,6 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - '127.0.0.1:5173:80'
+      - '127.0.0.1:${WEB_PORT:-5173}:80'
 volumes:
   postgres_data:

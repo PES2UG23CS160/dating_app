@@ -1,0 +1,14 @@
+services:
+  verify:
+    build: ./tests
+    environment:
+      UNFOLD_URL: http://frontend
+      MAIL_URL: http://mailpit:8025
+    volumes:
+      - ./docs/verification:/tests/output
+    depends_on:
+      frontend:
+        condition: service_started
+  backend:
+    environment:
+      ADMIN_EMAIL: unfold-moderator@example.test

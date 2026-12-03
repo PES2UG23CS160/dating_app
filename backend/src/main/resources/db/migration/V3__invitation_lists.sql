@@ -1,0 +1,11 @@
+ALTER TABLE accounts ADD COLUMN demo_pool boolean NOT NULL DEFAULT false;
+ALTER TABLE accounts ADD COLUMN verified boolean NOT NULL DEFAULT false;
+ALTER TABLE accounts ADD COLUMN paused boolean NOT NULL DEFAULT false;
+CREATE TABLE verification (token UUID PRIMARY KEY, user_id BIGINT REFERENCES accounts ON DELETE CASCADE, expires_at timestamptz NOT NULL DEFAULT now()+interval '1 hour');
+CREATE TABLE list_invitations(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, author BIGINT NOT NULL REFERENCES accounts ON DELETE CASCADE, theme text NOT NULL CHECK(theme IN ('music','food')), description varchar(240) NOT NULL, status text NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed','matched','hidden')), created_at timestamptz NOT NULL DEFAULT now());
+CREATE UNIQUE INDEX one_open_invitation ON list_invitations(author) WHERE status='open';
+CREATE TABLE list_replies(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, invitation BIGINT NOT NULL REFERENCES list_invitations ON DELETE CASCADE, respondent BIGINT NOT NULL REFERENCES accounts ON DELETE CASCADE, item varchar(160) NOT NULL, note varchar(500) NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','withdrawn','passed','accepted','closed')), UNIQUE(invitation,respondent));
+CREATE TABLE shared_lists(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, invitation BIGINT UNIQUE NOT NULL REFERENCES list_invitations ON DELETE CASCADE, reply BIGINT UNIQUE NOT NULL REFERENCES list_replies ON DELETE CASCADE, conversation BIGINT UNIQUE NOT NULL REFERENCES conversations ON DELETE CASCADE);
+CREATE TABLE list_entries(list_id BIGINT REFERENCES shared_lists ON DELETE CASCADE, position int CHECK(position BETWEEN 1 AND 6), author BIGINT NOT NULL REFERENCES accounts ON DELETE CASCADE, item varchar(160) NOT NULL, note varchar(500) NOT NULL DEFAULT '', client_id UUID NOT NULL, PRIMARY KEY(list_id,position), UNIQUE(list_id,client_id));
+CREATE TABLE invitation_seen(viewer BIGINT REFERENCES accounts ON DELETE CASCADE, invitation BIGINT REFERENCES list_invitations ON DELETE CASCADE, PRIMARY KEY(viewer,invitation));
+ALTER TABLE reports ADD COLUMN invitation BIGINT REFERENCES list_invitations ON DELETE SET NULL;

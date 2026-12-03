@@ -6,6 +6,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 @RestControllerAdvice
 class Errors {
+    @ExceptionHandler(org.springframework.dao.EmptyResultDataAccessException.class)
+    ResponseEntity<?> missing(){return ResponseEntity.status(404).body(Map.of("message","This content is unavailable"));}
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<?> status(ResponseStatusException e) { return ResponseEntity.status(e.getStatusCode()).body(Map.of("message",e.getReason()==null ? "Request failed" : e.getReason())); }
     @ExceptionHandler(MethodArgumentNotValidException.class)

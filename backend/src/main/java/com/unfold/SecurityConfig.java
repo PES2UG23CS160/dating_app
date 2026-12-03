@@ -34,8 +34,13 @@ class SecurityConfig {
   return http.csrf(c->c.csrfTokenRepository(csrf).csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
    .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
    .authorizeHttpRequests(a->a.requestMatchers("/api/auth/**","/api/health","/api/config","/api/csrf","/error").permitAll().requestMatchers("/api/**","/ws").authenticated().anyRequest().permitAll())
-   .oauth2ResourceServer(o->o.bearerTokenResolver(request->{if(request.getCookies()!=null)for(var c:request.getCookies())if(c.getName().equals("unfold_session"))return c.getValue();return null;}).jwt(j->{}))
-   .headers(h->h.contentSecurityPolicy(c->c.policyDirectives("default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; connect-src 'self' https://accounts.google.com; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")))
+   .oauth2ResourceServer(o->o.bearerTokenResolver(request->{
+    String path=request.getRequestURI();
+    if(path.equals("/api/csrf")||path.equals("/api/health")||path.equals("/api/config")||path.equals("/api/auth/login")||path.equals("/api/auth/register")||path.equals("/api/auth/verify")||path.equals("/api/auth/google")||path.startsWith("/api/auth/demo/"))return null;
+    if(request.getCookies()!=null)for(var c:request.getCookies())if(c.getName().equals("unfold_session"))return c.getValue();
+    return null;
+   }).jwt(j->{}))
+   .headers(h->h.contentSecurityPolicy(c->c.policyDirectives("default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://accounts.google.com; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")))
    .build();
  }
 }

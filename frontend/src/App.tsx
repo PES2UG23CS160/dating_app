@@ -1,90 +1,532 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Heart, Sparkles, Compass, Users, UserRound, X, SlidersHorizontal, LogOut, MapPin, Check, ChevronRight, Flower2, Coffee, MessageCircle, ShieldCheck, Menu } from 'lucide-react';
-
+import {useEffect,useRef,useState,type CSSProperties,type FormEvent} from 'react';
+import {Flower2,ArrowUpRight,ArrowRight,RefreshCw,Search,X,Compass,Heart,Plus,UserRound,LogOut,ArrowLeft,Send,ShieldCheck,Sparkles,MapPin,Moon,ListMusic,MessageCircleHeart} from 'lucide-react';
 import {api} from './api';
-import Conversation from './Conversation';
-import {AccountControls,Admin,Consent,GoogleLogin,Policy,SafetyActions,type Config} from './Pilot';
+import {ProfileEditor} from './ProfileEditor';
+import {AccountControls,Admin,SafetyActions} from './Pilot';
+import {getTheme,THEME_LIST,type ThemeId} from './themes';
 
-type Person = { id:number; conversation_id:number; name:string; age:number; city:string; bio:string; prompt:string; interests:string; photo_url:string };
-type FormProfile = { name:string; birthDate:string; city:string; gender:string; interestedIn:string; minAge:number; maxAge:number; bio:string; prompt:string; interests:string; photoUrl:string };
-const blank:FormProfile = {name:'',birthDate:'',city:'',gender:'Woman',interestedIn:'Everyone',minAge:18,maxAge:40,bio:'',prompt:'',interests:'',photoUrl:''};
-const photo='/images/portrait-maya.jpg';
+type Row=Record<string,any>;
+
+function Portrait({src,name,className}:{src?:string;name:string;className?:string}){
+ const [broken,setBroken]=useState(false);
+ useEffect(()=>{setBroken(false);},[src]);
+ if(!src||broken){
+  return <div className={`portrait-monogram ${className||''}`} aria-label={name}><span>{name.slice(0,1).toUpperCase()}</span></div>;
+ }
+ return <img src={src} alt={name} className={className} onError={()=>setBroken(true)}/>;
+}
+
 export default function App(){
- const [token,setToken]=useState<string|null>(null);
- const [auth,setAuth]=useState<'login'|'register'|null>(null);
- const [tab,setTab]=useState('discover');
- const [profile,setProfile]=useState<FormProfile|null>(null);
- const [people,setPeople]=useState<Person[]>([]);
- const [matches,setMatches]=useState<Person[]>([]);
- const [loading,setLoading]=useState(false);
+ const [me,setMe]=useState<Row|null>(null);
+ const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
- const [matched,setMatched]=useState<Person|null>(null);
- const [menu,setMenu]=useState(false);
- const [ready,setReady]=useState(false);
- const [config,setConfig]=useState<Config>({mode:'demo',googleClientId:'',supportEmail:'',consentVersion:'pilot-v1'});
- const [meId,setMeId]=useState(0);const [isAdmin,setIsAdmin]=useState(false);const [consented,setConsented]=useState(false);const [selected,setSelected]=useState<Person|null>(null);
- function clearSession(){sessionStorage.removeItem('unfold-token');setToken(null);setProfile(null);setPeople([]);setMatches([]);setReady(false);setSelected(null);setTab('discover');}
- async function logout(){try{await api('/auth/logout','POST',{});clearSession();}catch(e){setError((e as Error).message);}}
- useEffect(()=>{sessionStorage.removeItem('unfold-token');void api('/config').then(setConfig).catch(e=>setError(e.message));void api('/me').then(()=>setToken('session')).catch(()=>{});window.addEventListener('unfold-expired',clearSession);return()=>window.removeEventListener('unfold-expired',clearSession);},[]);
+ const [notice,setNotice]=useState('');
+ const [tab,setTab]=useState('discover');
+ const [auth,setAuth]=useState('');
+ const [cards,setCards]=useState<Row[]>([]);
+ const [mine,setMine]=useState<Row>({invitations:[],replies:[]});
+ const [matches,setMatches]=useState<Row[]>([]);
+ const [selected,setSelected]=useState<Row|null>(null);
+ const [space,setSpace]=useState<Row|null>(null);
+ const [messages,setMessages]=useState<Row[]>([]);
+ const lastRead=useRef(0);
+ const [mode,setMode]=useState('demo');
+ const [respond,setRespond]=useState<Row|null>(null);
+ const [accept,setAccept]=useState<Row|null>(null);
+ const [theme,setTheme]=useState<ThemeId>('music');
+ const [description,setDescription]=useState(getTheme('music').prompts[0]);
+ const [discoverFilter,setDiscoverFilter]=useState<'all'|ThemeId>('all');
+ const [searchQuery,setSearchQuery]=useState('');
+ const [searchResults,setSearchResults]=useState<Row[]|null>(null);
+ const [searching,setSearching]=useState(false);
+
+ async function account(){const m=await api('/me');setMe(m);return m;}
  async function refresh(){
-   setLoading(true);setError('');
-   try{
-     const me=await api('/me');setMeId(me.id);setIsAdmin(me.admin);setConsented(me.consented);
-     if(me.profile.name){const p=me.profile;setProfile({name:p.name,birthDate:p.birth_date,city:p.city,gender:p.gender,interestedIn:p.interested_in,minAge:p.min_age,maxAge:p.max_age,bio:p.bio,prompt:p.prompt,interests:p.interests,photoUrl:p.photo_url});
-       const [d,m]=await Promise.all([api('/discover'),api('/matches')]);setPeople(d);setMatches(m);
-     } else {setProfile(null);setTab('profile');}
-     setReady(true);
-   }catch(e){setError((e as Error).message);}finally{setLoading(false);}
+  const m=await account();
+  const [own,shared]=await Promise.all([api('/lists/mine'),api('/lists')]);
+  setMine(own);setMatches(shared.lists);
+  if(m.profile.name&&m.account.verified&&m.consented&&!m.account.paused)setCards(await api('/lists/discover'));
+  else setCards([]);
  }
- useEffect(()=>{if(token)void refresh();},[token]);
+ async function run(fn:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+
+ useEffect(()=>{void (async()=>{
+  try{
+   setMode((await api('/config')).mode);
+   const token=new URLSearchParams(location.search).get('verify');
+   if(token){await api('/auth/verify','POST',{token});history.replaceState({},'',location.pathname);setNotice('Email verified. You can now discover invitations.');}
+   await refresh();
+  }catch{}finally{setLoading(false);}
+ })();},[]);
+
+ async function open(s:Row){
+  setSelected(s);setSpace(null);lastRead.current=0;
+  const [l,m]=await Promise.all([api('/lists/'+s.id),api('/conversations/'+s.conversation+'/messages')]);
+  setSpace(l);setMessages(m.reverse());
+  await api('/conversations/'+s.conversation+'/read','POST',{});
+  lastRead.current=Math.max(0,...m.map((message:Row)=>Number(message.id)));
+  setMatches(current=>current.map(row=>row.id===s.id?{...row,unread_count:0}:row));
+ }
+
  useEffect(()=>{
-   if(!auth&&!matched)return;
-   const previous=document.activeElement as HTMLElement|null;
-   const dialog=document.querySelector<HTMLElement>('[role=dialog]');
-   const focusable=()=>Array.from(dialog?.querySelectorAll<HTMLElement>('button:not(:disabled),input,select,textarea,a[href]')||[]);
-   focusable()[0]?.focus();
-   const onKey=(e:KeyboardEvent)=>{
-     if(e.key==='Escape'&&!busy){setAuth(null);setMatched(null);}
-     if(e.key==='Tab'){const list=focusable();const first=list[0],last=list[list.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}
-   };
-   document.addEventListener('keydown',onKey);const old=document.body.style.overflow;document.body.style.overflow='hidden';
-   return ()=>{document.removeEventListener('keydown',onKey);document.body.style.overflow=old;previous?.focus();};
- },[auth,matched,busy]);
- async function authenticate(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError('');const form=new FormData(e.currentTarget);
-   try{await api('/auth/'+auth,'POST',{email:form.get('email'),password:form.get('password')});setToken('session');setAuth(null);}catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  if(!selected)return;
+  const timer=setInterval(()=>{
+   Promise.all([api('/lists/'+selected.id),api('/conversations/'+selected.conversation+'/messages')])
+    .then(async([l,m])=>{setSpace(l);setMessages(m.reverse());if(m.some((message:Row)=>message.sender!==me?.id&&Number(message.id)>lastRead.current)){await api('/conversations/'+selected.conversation+'/read','POST',{});lastRead.current=Math.max(0,...m.map((message:Row)=>Number(message.id)));setMatches(current=>current.map(row=>row.id===selected.id?{...row,unread_count:0}:row));}})
+    .catch(e=>{setSpace(null);setSelected(null);setError(e.message);void refresh();});
+  },4000);
+  return()=>clearInterval(timer);
+ },[selected?.id,me?.id]);
+
+ useEffect(()=>{
+  if(!me||selected)return;
+  const timer=setInterval(()=>{api('/lists').then(shared=>setMatches(shared.lists)).catch(()=>{});},10000);
+  return()=>clearInterval(timer);
+ },[me?.id,selected?.id]);
+
+ async function entry(e:FormEvent<HTMLFormElement>,path:string,done:()=>Promise<void>){
+  e.preventDefault();
+  const f=new FormData(e.currentTarget);
+  const form=e.currentTarget;
+  await run(async()=>{await api(path,'POST',{item:f.get('item'),note:f.get('note')||'',clientId:crypto.randomUUID()});form.reset();await done();});
  }
- async function save(p:FormProfile){setBusy(true);setError('');try{await api('/me/profile','PUT',p);setProfile(p);setTab('discover');await refresh();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
- async function decide(liked:boolean){if(!people[0]||busy)return;setBusy(true);setError('');const p=people[0];try{const data=await api('/profiles/'+p.id+'/decision','POST',{liked});setPeople(prev=>prev.filter(x=>x.id!==p.id));if(data.matched){setMatched(p);setMatches(await api('/matches'));}}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
- const active=people[0];
- return <div className="app">
-   <header className="header"><a className="brand" href="/" aria-label="Unfold home"><span className="brand-icon"><Flower2 size={28}/></span>unfold<span className="brand-dot">.</span></a>
-     <nav className={menu?'nav open':'nav'} aria-label="Main navigation">{token?<><button className={tab==='discover'?'active':''} onClick={()=>{setSelected(null);setTab('discover');setMenu(false);}}><Compass size={18}/>Discover</button><button className={tab==='matches'?'active':''} onClick={()=>{setSelected(null);setTab('matches');void refresh();setMenu(false);}}><Heart size={18}/>Connections {matches.length>0&&<span className="count">{matches.length}</span>}</button><button className={tab==='profile'?'active':''} onClick={()=>{setSelected(null);setTab('profile');setMenu(false);}}><UserRound size={18}/>My profile</button>{isAdmin&&<button onClick={()=>{setSelected(null);setTab('admin');setMenu(false);}}>Moderation</button>}</>:<><a href="#why">A different kind of dating</a><a href="#how">How it works</a></>}</nav>
-     <div className="header-right">{token?<><span className="avatar">{profile?.name?.charAt(0)||'U'}</span><button className="icon-button" onClick={logout} aria-label="Sign out"><LogOut size={19}/></button></>:<button className="text-button" onClick={()=>{setError('');setAuth('login');}}>Log in <ChevronRight size={16}/></button>}<button className="mobile-menu icon-button" onClick={()=>setMenu(!menu)} aria-label="Toggle menu"><Menu/></button></div>
-   </header><div className="mode-banner">{config.mode==='demo'?'Evaluator demo · Fictional profiles only. Create two accounts in separate browser sessions to try matching, chat and shared reveals.':'Bengaluru · Invitation-only pilot · Adults 18+'}</div>
-   {error&&!auth&&<div role="alert" className="error global-error">{error}<button onClick={()=>setError('')} aria-label="Dismiss error"><X size={16}/></button></div>}
-   {!token?<main>
-     <section className="hero"><div className="hero-copy"><div className="eyebrow"><span className="tiny-flower">✳</span> LESS SCROLLING. MORE SPARK.</div><h1>Good things<br/>take a little<br/><em>unfolding.</em><span className="hand-star">✳</span></h1><p>You’re more than a first impression.<br/>Meet people who are curious about the rest.</p><button className="primary large" onClick={()=>{setError('');setAuth('register');}}>Find your kind of person <Heart size={19}/></button><div className="hero-note"><ShieldCheck size={16}/> A space for real people. 18+ only.</div></div>
-       <div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="floating-label top-label"><Sparkles size={17}/> A little curiosity goes a long way</div><div className="example-card"><img src={photo} alt="Illustrative profile portrait"/><div className="photo-shade"/><div className="sample-tag">A glimpse of Unfold</div><div className="example-person"><span className="overline">MORE THAN A PHOTO</span><h2>Meet the whole story.</h2><p><Coffee size={16}/> Coffee walks & big little dreams</p></div></div><div className="prompt-float"><span className="quote-mark">“</span><div><span className="overline">MY IDEA OF A GREAT FIRST DATE</span><p>A bookstore, no plans, and a conversation that runs long.</p></div></div><div className="heart-float"><Heart size={28} fill="currentColor"/></div><span className="art-spark">✧</span></div>
+
+ function entryForm(label:string,path:string,done:()=>Promise<void>,itemTheme:string=theme){
+  const t=getTheme(itemTheme);
+  return <form className="entry-form" onSubmit={e=>void entry(e,path,done)}>
+   <label>{t.inputLabel}<input name="item" required maxLength={160} placeholder={t.placeholder}/></label>
+   <label>A little note <span>(optional)</span><textarea name="note" rows={2} maxLength={500} placeholder="Why this one?"/></label>
+   <button className="primary" disabled={busy}>{busy?'Saving…':label}<ArrowUpRight size={17}/></button>
+  </form>;
+ }
+
+ useEffect(()=>{
+  if(!me)return;
+  const expired=()=>{setMe(null);setSelected(null);setSpace(null);setAuth('login');};
+  window.addEventListener('unfold-expired',expired);
+  return()=>window.removeEventListener('unfold-expired',expired);
+ },[me]);
+
+ useEffect(()=>{
+  const q=searchQuery.trim().replace(/^@+/,'');
+  if(tab!=='discover'||!me?.account?.verified||!me?.consented||me?.account?.paused||!p?.name||q.length<2){
+   setSearchResults(null);
+   setSearching(false);
+   return;
+  }
+  let cancelled=false;
+  setSearching(true);
+  const timer=setTimeout(()=>{
+   api('/lists/search?q='+encodeURIComponent(q))
+    .then(rows=>{if(!cancelled)setSearchResults(rows);})
+    .catch(()=>{if(!cancelled)setSearchResults([]);})
+    .finally(()=>{if(!cancelled)setSearching(false);});
+  },220);
+  return()=>{cancelled=true;clearTimeout(timer);};
+ },[searchQuery,tab,me?.id,me?.account?.paused]);
+
+ function chooseTheme(next:ThemeId){
+  const allDefaults=THEME_LIST.flatMap(t=>t.prompts);
+  setTheme(next);
+  if(!description.trim()||allDefaults.includes(description)){
+   setDescription(getTheme(next).prompts[0]);
+  }
+ }
+
+ const p=me?.profile;
+ const filteredCards=discoverFilter==='all'?cards:cards.filter(c=>c.theme===discoverFilter);
+ const active=filteredCards[0];
+ const needsProfile=me&&(!p?.name||!me.consented);
+ const pendingRepliesCount=mine.invitations.reduce((acc:number,i:Row)=>acc+(i.replies?.length||0),0);
+ const unreadTotal=matches.reduce((sum:number,m:Row)=>sum+(m.closed?0:Number(m.unread_count||0)),0);
+
+ return <div className="unfold-app">
+  <header className="u-header">
+   <a className="u-brand" href="/" aria-label="Unfold home"><Flower2/>unfold<span>.</span></a>
+
+   {me&&<nav className="u-nav-desktop" aria-label="Main navigation">
+    {[
+     ['discover','Discover',Compass,cards.length>0],
+     ['mine','My invitations',Plus,pendingRepliesCount>0],
+     ['matches','Our lists',Heart,unreadTotal],
+     ['profile','Profile',UserRound,false]
+    ].map(([key,label,Icon,indicator]:any)=><button key={key} className={tab===key&&!selected?'chosen':''} onClick={()=>{setTab(key);setSelected(null);setRespond(null);setAccept(null);void run(refresh);}}>
+     <Icon size={16}/><span>{label}</span>{typeof indicator==='number'?(indicator>0&&<span className="nav-badge" aria-hidden="true">{indicator>9?'9+':indicator}</span>):(indicator&&<span className="nav-dot" aria-hidden="true"/>)}
+    </button>)}
+    {me.admin&&<button className={tab==='admin'&&!selected?'chosen':''} onClick={()=>{setTab('admin');setSelected(null);}}>Moderation</button>}
+   </nav>}
+
+   <div className="u-header-right">
+    <span className="u-location">Bengaluru · 18+</span>
+    {me?<>
+     {p?.name&&<span className="u-avatar" title={p.name}>{p.name.slice(0,1)}</span>}
+     <button className="quiet signout-btn" aria-label="Sign out" onClick={()=>void run(async()=>{await api('/auth/logout','POST',{});setMe(null);setSelected(null);setAuth('');})}><LogOut size={18}/></button>
+    </>:<button className="quiet login-btn" onClick={()=>setAuth('login')}>Log in <ArrowUpRight size={16}/></button>}
+   </div>
+  </header>
+
+  {me&&<nav className="u-nav-mobile" aria-label="Mobile navigation">
+   {[
+    ['discover','Discover',Compass,cards.length>0],
+    ['mine','My invitations',Plus,pendingRepliesCount>0],
+    ['matches','Our lists',Heart,unreadTotal],
+    ['profile','Profile',UserRound,false]
+   ].map(([key,label,Icon,indicator]:any)=><button key={key} className={tab===key&&!selected?'chosen':''} onClick={()=>{setTab(key);setSelected(null);setRespond(null);setAccept(null);void run(refresh);}}>
+    <Icon size={18}/><span>{label}</span>{typeof indicator==='number'?(indicator>0&&<span className="nav-badge" aria-hidden="true">{indicator>9?'9+':indicator}</span>):(indicator&&<span className="nav-dot" aria-hidden="true"/>)}
+   </button>)}
+   {me.admin&&<button className={tab==='admin'&&!selected?'chosen':''} onClick={()=>{setTab('admin');setSelected(null);}}>Moderation</button>}
+  </nav>}
+
+  <main className="u-main">
+   {error&&<div className="u-alert" role="alert">{error}<button onClick={()=>setError('')}>Dismiss</button></div>}
+   {notice&&<p className="u-notice" role="status">{notice}</p>}
+
+   {loading?<div className="u-empty paper" role="status"><Flower2 className="spin"/><h2>Opening a new chapter…</h2></div>:!me?<>
+    {auth?<section className="u-auth paper">
+     <button className="quiet" onClick={()=>setAuth('')}><ArrowLeft size={16}/>Back</button>
+     <p className="eyebrow">A MEANINGFUL BEGINNING</p>
+     <h1>{auth==='login'?'Welcome back.':'A little about you.'}</h1>
+     <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(async()=>{await api('/auth/'+auth,'POST',{email:f.get('email'),password:f.get('password')});if(auth==='register')setNotice('Check your email to verify your address. Local evaluator mail is at localhost:8025.');await refresh();setTab('profile');});}}>
+      <label>Email<input name="email" required type="email" autoComplete="email"/></label>
+      <label>Password<input name="password" required type="password" minLength={10} maxLength={72} autoComplete={auth==='login'?'current-password':'new-password'}/></label>
+      <button className="primary full" disabled={busy}>{auth==='login'?'Log in':'Create account'}</button>
+     </form>
+     <button className="quiet" onClick={()=>setAuth(auth==='login'?'register':'login')}>{auth==='login'?'New here? Join Unfold':'Already joined? Log in'}</button>
+    </section>:<section className="u-hero">
+     <div className="hero-copy">
+      <p className="eyebrow"><Sparkles size={13}/> LESS SCROLLING. MORE SOMETHING.</p>
+      <h1>Not another hello.<br/>A little <em>something<br/>together.</em></h1>
+      <p className="lead">No loud rooms or forced small talk. Meet someone through a calm invitation to make a list of six — playlists, late-night books, comfort films, food, or quiet nights in.</p>
+      <div className="hero-themes" aria-label="Available list themes">
+       {THEME_LIST.map(t=>{const Icon=t.icon;return <span className="hero-theme-chip" key={t.id} style={{background:t.tint,color:t.accent}}><Icon size={13}/>{t.title}</span>;})}
+      </div>
+      <div className="hero-cta-row">
+       <button className="primary" onClick={()=>setAuth('register')}>Make a beginning <ArrowUpRight size={18}/></button>
+      </div>
+      <p className="fine"><ShieldCheck size={14}/> Built for introverts &amp; intentional adults 18+.</p>
+     </div>
+
+     <div className="hero-art">
+      <div className="orbit"/>
+      <div className="orbit orbit-two"/>
+      <div className="floating-label top-label"><Sparkles size={14}/><span>A little curiosity goes a long way</span></div>
+      <div className="arch-card">
+       <img src="/images/ananya.jpg" alt="Ananya by a rainy Bengaluru cafe window"/>
+       <div className="arch-shade"/>
+       <div className="arch-caption">
+        <span className="eyebrow">AN INVITATION FROM ANANYA, 24</span>
+        <p><MapPin size={12}/> Bengaluru</p>
+       </div>
+      </div>
+      <div className="prompt-float">
+       <span className="quote-mark">“</span>
+       <div>
+        <span className="eyebrow">MUSIC · SIX TRACKS</span>
+        <p>Build a six-song playlist with me for a rainy Bengaluru evening.</p>
+       </div>
+      </div>
+      <div className="heart-float" aria-hidden="true"><Heart size={24}/></div>
+     </div>
+    </section>}
+
+    {mode==='demo'&&<section className="demo-bar paper">
+     <div><strong>Try the whole story.</strong><p>Two fictional people. Separate browser sessions. One shared beginning.</p></div>
+     <div className="demo-actions">
+      <button className="secondary demo-pill" disabled={busy} onClick={()=>void run(async()=>{await api('/auth/demo/Ananya','POST',{});await refresh();})}><span className="demo-dot" aria-hidden="true">A</span>Try as Ananya</button>
+      <button className="secondary demo-pill" disabled={busy} onClick={()=>void run(async()=>{await api('/auth/demo/Dev','POST',{});await refresh();})}><span className="demo-dot dev" aria-hidden="true">D</span>Try as Dev</button>
+     </div>
+    </section>}
+
+    <div className="u-steps">
+     {[
+      ['01','Choose your kind of quiet','Music, food, books, comfort films, games, or quiet-night rituals.',Moon,'sage'],
+      ['02','Start with item one','Skip small talk — reply privately with one pick and a short note.',ListMusic,'plum'],
+      ['03','Make it yours together','They add item two to match. Your private list and chat open gently.',MessageCircleHeart,'amber']
+     ].map(([n,t,d,StepIcon,tone]:any)=><div key={n} className="u-step-card">
+      <div className="step-head"><span className={`step-badge ${tone}`}><StepIcon size={17}/></span><span className="step-num">{n}</span></div>
+      <h3>{t}</h3>
+      <p>{d}</p>
+     </div>)}
+    </div>
+   </>:<>
+    {me.account.demo_pool&&<div className="demo-note">FICTIONAL DEMO POOL <span>You’re {p.name}. Use another browser session for {p.name==='Ananya'?'Dev':'Ananya'}.</span><button disabled={busy} onClick={()=>{if(confirm('Reset only the fictional demo invitations, matches and blocks?'))void run(async()=>{await api('/demo/reset','POST',{});setSelected(null);setRespond(null);setAccept(null);await refresh();setNotice('Demo reset. Ananya can post a fresh invitation.');});}}>Reset demo</button></div>}
+    {!me.account.verified&&<div className="u-notice">Verify your email before discovering or connecting. For local testing, open <a href="http://localhost:8025" target="_blank" rel="noreferrer">the email inbox</a>.</div>}
+
+    {!me.consented?<section className="paper u-auth">
+     <h1>A thoughtful start.</h1>
+     <p>Your email and full birth date stay private. Eligible people see your profile and invitations. Shared lists and chat are private to a matched pair. Reports are reviewed by moderators.</p>
+     <form onSubmit={e=>{e.preventDefault();void run(async()=>{await api('/me/consent','POST',{adult:true,accepted:true,version:'pilot-v1'});await refresh();});}}>
+      <label className="checkbox"><input type="checkbox" required/>I am 18 or older.</label>
+      <label className="checkbox"><input type="checkbox" required/>I explicitly opt in to dating and having my profile shown to mutually eligible adults in Bengaluru.</label>
+      <button className="primary full" disabled={busy}>Opt in &amp; continue</button>
+     </form>
+    </section>:needsProfile||tab==='profile'?<>
+     <div className="section-title"><p className="eyebrow">YOUR OWN LITTLE CORNER</p><h1>Let the real you <em>unfold.</em></h1></div>
+     <ProfileEditor key={p.name||'new'} profile={p.name?{name:p.name,username:p.username||'',birthDate:p.birth_date,city:p.city,gender:p.gender,interestedIn:p.interested_in,minAge:p.min_age,maxAge:p.max_age,bio:p.bio,prompt:p.prompt,interests:p.interests,photoUrl:p.photo_url}:null} busy={busy} pilot={true} onSave={profile=>void run(async()=>{await api('/me/profile','PUT',profile);await refresh();setTab('discover');})}/>
+     <section className="paper controls">
+      <h2>Your pace. Your choice.</h2>
+      <p>Low social battery? Pausing hides you from discovery and stops new replies and matches, while keeping your existing chats open.</p>
+      <button className="secondary" onClick={()=>void run(async()=>{await api('/lists/pause','POST',{paused:!me.account.paused});await refresh();})}>{me.account.paused?'Resume discovery':'Pause discovery'}</button>
+      <AccountControls onDeleted={()=>setMe(null)}/>
      </section>
-     <section className="values" id="why"><div className="values-intro"><span className="overline">A LITTLE MORE INTENTIONAL</span><h2>More you.<br/>Less small talk.</h2></div><div><span className="feature-icon peach"><UserRound/></span><h3>People, beyond profiles.</h3><p>Little details. Big passions. Get to know what makes someone, someone.</p></div><div><span className="feature-icon sage"><MessageCircle/></span><h3>Something to connect over.</h3><p>Thoughtful prompts give you a real place to start when a connection unfolds.</p></div><div><span className="feature-icon lavender"><Heart/></span><h3>A spark goes both ways.</h3><p>Like someone who feels like your kind of person. Connect when it’s mutual.</p></div></section>
-     <section className="how" id="how"><Flower2 size={32}/><h2>Your next chapter starts with you.</h2><p>Share your story. Discover someone interesting. See if the feeling is mutual.</p><button className="primary" onClick={()=>{setError('');setAuth('register');}}>Let’s get to know you</button></section>
-     <footer><a href="/" className="brand">unfold.</a><span>Made for meaningful beginnings.</span><span>Early access · 18+</span></footer>
-   </main>:<main className="workspace">
-    <div className="page-heading"><div><div className="eyebrow">YOUR NEXT CHAPTER</div><h1>{tab==='discover'?<>A little curiosity, <em>{profile?.name||'a little you'}.</em></>:tab==='matches'?<>Good things are <em>mutual.</em></>:<>Let the real you <em>unfold.</em></>}</h1><p>{tab==='discover'?'Meet people beyond the first impression.':tab==='matches'?'The feeling goes both ways. Here are your connections.':'The small details make the best beginnings.'}</p></div>{profile&&tab==='discover'&&<button className="secondary" onClick={()=>setTab('profile')}><SlidersHorizontal size={17}/>Preferences</button>}</div>
-    {selected?<Conversation key={selected.conversation_id} person={selected} me={meId} onBack={()=>{setSelected(null);void refresh();}}/>:loading?<div className="empty" role="status"><Flower2 className="spin"/><h2>Finding your next chapter…</h2></div>:!ready?<div className="empty"><p>Couldn’t load your account.</p><button className="primary" onClick={()=>void refresh()}>Try again</button></div>:config.mode==='pilot'&&!consented?<Consent config={config} onDone={()=>void refresh()}/>:tab==='admin'&&isAdmin?<Admin/>:tab==='profile'?<><ProfileEditor key={profile?.name||'new'} profile={profile} busy={busy} onSave={save} pilot={config.mode==='pilot'}/><AccountControls onDeleted={clearSession}/></>:tab==='matches'?<>{matches.length?<div className="match-grid">{matches.map(p=><article className="connection" key={p.id}><Portrait person={p}/><div><span className="overline coral"><Heart size={13}/> MUTUAL CONNECTION</span><h2>{p.name}, {p.age}</h2><p className="location"><MapPin size={15}/>{p.city}</p><p>{p.bio}</p><div className="mini-prompt"><span className="overline">A GREAT FIRST DATE</span><p>“{p.prompt}”</p></div><button className="primary full" onClick={()=>setSelected(p)}><MessageCircle size={18}/>Start a conversation</button><SafetyActions target={p.id} onDone={()=>void refresh()}/></div></article>)}</div>:<Empty icon="heart" title="Your story is just beginning." text="When you and someone like each other, your connection will appear here." action={()=>setTab('discover')} label="Discover people"/>}</>:!profile?<Empty title="First, a little about you." text="Create your profile to discover people who share your curiosity." action={()=>setTab('profile')} label="Create my profile"/>:active?<div className="discovery-layout"><div className="discovery-main"><article className="person-card"><div className="person-image"><Portrait person={active}/><div className="photo-shade"/><div className="person-title"><span className="overline">SOMEONE NEW TO KNOW</span><h2>{active.name}, {active.age}</h2><p><MapPin size={16}/>{active.city}</p></div></div><div className="person-story"><span className="overline coral">A LITTLE ABOUT ME</span><p>{active.bio}</p><div className="tags">{active.interests.split(',').map((s,i)=><span key={i}>{s.trim()}</span>)}</div><SafetyActions target={active.id} onDone={()=>void refresh()}/><div className="story-prompt"><span className="overline">MY IDEA OF A GREAT FIRST DATE</span><p>“{active.prompt}”</p></div></div></article><div className="decision-bar"><button className="pass" disabled={busy} onClick={()=>void decide(false)}><X size={23}/><span>Pass</span></button><span>No rush. Go with your curiosity.</span><button className="like" disabled={busy} onClick={()=>void decide(true)}><Heart size={22}/><span>Like</span></button></div></div><aside><div className="intent-card"><Flower2 size={34}/><span className="overline">A DIFFERENT KIND OF DATING</span><h2>There’s a story<br/>behind every hello.</h2><p>Read a little deeper. The best connections often start with the smallest thing in common.</p></div><div className="sidebar-note"><ShieldCheck size={22}/><div><h3>Your pace. Your choice.</h3><p>A connection only happens when you both like each other.</p></div></div><button className="refresh-button" onClick={()=>void refresh()}>Refresh discovery</button></aside></div>:<Empty title="You’re all caught up." text="No new profiles match your preferences right now. Try a wider age range or come back as more people join." action={()=>setTab('profile')} label="Edit preferences" secondary={()=>void refresh()}/>}
-   </main>}
-   {auth&&<div className="modal-backdrop" onClick={()=>{if(!busy)setAuth(null);}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="auth-title" onClick={e=>e.stopPropagation()}><button className="close icon-button" onClick={()=>setAuth(null)} aria-label="Close"><X/></button><span className="modal-flower"><Flower2 size={34}/></span><div className="eyebrow">A MEANINGFUL BEGINNING</div><h2 id="auth-title">{auth==='register'?'Your story starts here.':'Welcome back.'}</h2><p>{auth==='register'?'A little more you. A little closer to your person.':'Let’s see what’s unfolding.'}</p>{config.mode==='pilot'?<><GoogleLogin client={config.googleClientId} onSuccess={()=>{setToken('session');setAuth(null);}} onError={setError}/>{error&&<p role='alert' className='error'>{error}</p>}</>:<><form onSubmit={authenticate}><label>Email<input autoFocus name="email" type="email" maxLength={254} required autoComplete="email" placeholder="you@example.com"/></label><label>Password<input name="password" type="password" minLength={10} maxLength={72} required autoComplete={auth==='login'?'current-password':'new-password'} placeholder="At least 10 characters"/></label>{auth==='register'&&<label className="checkbox"><input type="checkbox" required/>I confirm I’m 18 or older.</label>}{error&&<div role="alert" className="error">{error}</div>}<button className="primary full" disabled={busy}>{busy?'One moment…':auth==='register'?'Create my account':'Log in'}</button></form><button className="switch-auth" onClick={()=>{setError('');setAuth(auth==='register'?'login':'register');}}>{auth==='register'?'Already have an account? Log in':'New here? Create an account'}</button><p className="small">Use fictional details in this evaluator demo.</p></>}</section></div>}
-   {matched&&<div className="modal-backdrop"><section className="modal match-modal" role="dialog" aria-modal="true" aria-labelledby="match-title"><span className="modal-flower"><Heart size={36} fill="currentColor"/></span><div className="eyebrow">THE FEELING IS MUTUAL</div><h2 id="match-title">Something’s unfolding.</h2><p>You and {matched.name} liked each other.</p><p>A shared curiosity is a lovely place to start.</p><button className="primary full" onClick={()=>{setMatched(null);setTab('matches');}}>View connections</button><button className="switch-auth" onClick={()=>setMatched(null)}>Keep discovering</button></section></div>}
- <Policy config={config}/>
+    </>:selected?(()=>{
+     const t=space?getTheme(space.theme):getTheme(selected.theme);
+     const ThemeIcon=t.icon;
+     return <>
+      <div className="convo-topbar">
+       <button className="quiet" onClick={()=>{setSelected(null);void run(refresh);}}><ArrowLeft size={16}/>Our lists</button>
+       <button className="quiet danger" onClick={()=>{if(confirm('End this connection? Both of you lose access to the list and chat.'))void run(async()=>{await api('/conversations/'+selected.conversation+'/unmatch','POST',{});setSelected(null);await refresh();setTab('matches');});}}>Unmatch</button>
+      </div>
+      {space?<>
+       <div className="section-title">
+        <p className="eyebrow">A LITTLE WORLD FOR TWO · {t.title.toUpperCase()}</p>
+        <h1>You, {selected.person.name}, and <em>six little things.</em></h1>
+        <p>{space.description}</p>
+       </div>
+       <div className="shared-layout">
+        <section className="shared-sheet" style={{'--theme-accent':t.accent,'--theme-tint':t.tint} as CSSProperties}>
+         <div className="sheet-top"><span className="sheet-badge"><ThemeIcon size={16}/> {t.title.toUpperCase()}</span><span>OUR LIST / {space.entries.length} OF 6</span></div>
+         {Array.from({length:6},(_,i)=>{
+          const e=space.entries[i];
+          return <div className={'list-item '+(!e?'unwritten':'filled')} key={i}>
+           <span className="item-number">0{i+1}</span>
+           <div>
+            <h3>{e?e.item:'A little room for what’s next'}</h3>
+            {e&&<><p>{e.note}</p><span className="eyebrow attribution">ADDED BY {e.name}</span></>}
+           </div>
+          </div>;
+         })}
+         <p className="turn-note">{space.entries.length===6?'Six things, one beginning. Keep the conversation going.':space.entries.at(-1).author===me.id?`${selected.person.name} adds the next ${t.noun}.`:`Your turn to add ${t.noun} ${space.entries.length+1}.`}</p>
+         {space.entries.length<6&&space.entries.at(-1).author!==me.id&&entryForm(`Add ${t.noun} ${space.entries.length+1}`,'/lists/'+space.id+'/entries',()=>open(selected),space.theme)}
+        </section>
+        <aside className="chat-paper paper">
+         <div className="chat-header">
+          <Portrait src={selected.person.photo_url} name={selected.person.name} className="chat-avatar"/>
+          <div>
+           <p className="eyebrow">BETWEEN YOU TWO</p>
+           <h2>A conversation with {selected.person.name}</h2>
+          </div>
+         </div>
+         <div className="chat-messages" aria-live="polite">
+          {messages.length===0?<p className="muted chat-placeholder">No pressure to perform — ask about their choice, or share why yours felt right.</p>:messages.map(m=><div className={'chat-bubble '+(m.sender===me.id?'from-me':'')} key={m.id}>
+           <div className="chat-meta"><span>{m.sender===me.id?'You':selected.person.name}</span>{m.created_at&&<time>{new Date(m.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time>}</div>
+           <p>{m.body}</p>
+          </div>)}
+         </div>
+         <form className="chat-composer" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const body=new FormData(form).get('message');void run(async()=>{await api('/conversations/'+selected.conversation+'/messages','POST',{body,clientId:crypto.randomUUID()});form.reset();await open(selected);});}}>
+          <label>Message<textarea name="message" rows={2} maxLength={2000} required placeholder="Something on your mind?"/></label>
+          <button className="primary full" disabled={busy}>Send message <Send size={16}/></button>
+         </form>
+         <SafetyActions target={selected.other} onDone={()=>{setSelected(null);void run(refresh);}} messageId={messages.filter(m=>m.sender!==me.id).at(-1)?.id}/>
+        </aside>
+       </div>
+      </>:<p role="status">Opening your shared list…</p>}
+     </>;
+    })():tab==='admin'?<Admin/>:tab==='matches'?<>
+     <div className="section-title"><p className="eyebrow">THE THINGS WE MAKE TOGETHER</p><h1>Your shared <em>beginnings.</em></h1><p>Chat is open from the first two items. There’s no rush to finish six.</p></div>
+     {matches.length===0?<Empty title="A little space for someone new." text="When you add item two to a reply, your private list will appear here." action={()=>setTab('discover')} label="Discover invitations"/>:<div className="match-grid-cards">
+      {matches.map(s=>{
+       const t=getTheme(s.theme);const ThemeIcon=t.icon;
+       return <article className="paper match-card" key={s.id}>
+        <div className="match-photo">
+         <Portrait src={s.person.photo_url} name={s.person.name}/>
+         <span className="theme-pill" style={{background:t.tint,color:t.accent}}><ThemeIcon size={12}/> {t.title}</span>
+        </div>
+        <div className="match-body">
+         <span className="eyebrow">{s.closed?'CONNECTION ENDED':'YOUR PRIVATE LIST'}</span>
+         <h2>{s.person.name}, {s.person.age}</h2>
+         {s.person.username&&<p className="handle-text">@{s.person.username}</p>}
+         <p>{s.description}</p>
+         {!s.closed&&<div className={'message-preview '+(Number(s.unread_count)>0?'has-unread':'')}><MessageCircleHeart size={16}/><span>{s.last_message?`${s.last_sender===me.id?'You':s.person.name}: ${s.last_message}`:'Your list and chat are ready.'}</span>{Number(s.unread_count)>0&&<strong>{s.unread_count} new</strong>}</div>}
+         {!s.closed&&<button className="primary" onClick={()=>{setTheme(t.id);void run(()=>open(s));}}>Open our list <ArrowUpRight size={17}/></button>}
+         <SafetyActions target={s.other} onDone={()=>void run(refresh)}/>
+        </div>
+       </article>;
+      })}
+     </div>}
+    </>:tab==='mine'?<>
+     <div className="section-title"><p className="eyebrow">AN INVITATION, IN YOUR WORDS</p><h1>Make room for <em>someone.</em></h1><p>Pick what feels natural — playlists, comfort food, quiet nights in, books, films, or cozy games.</p></div>
+     {!mine.invitations.some((i:Row)=>i.status==='open')&&<section className="paper create-card">
+      <div className="create-head">
+       <h2>Build a list of six with me.</h2>
+       <span className="muted">One open invitation at a time</span>
+      </div>
+      <form onSubmit={e=>{e.preventDefault();void run(async()=>{await api('/lists/invitations','POST',{theme,description});await refresh();});}}>
+       <div className="theme-picker" role="group" aria-label="What are we collecting?">
+        {THEME_LIST.map(t=>{
+         const Icon=t.icon;
+         const picked=theme===t.id;
+         return <button type="button" key={t.id} aria-pressed={picked} className={'theme-tile '+(picked?'picked':'')} style={picked?{'--tile-accent':t.accent,'--tile-tint':t.tint} as CSSProperties:undefined} onClick={()=>chooseTheme(t.id)}>
+          <span className="tile-icon"><Icon size={18}/></span>
+          <div><strong>{t.title}</strong><span>{t.shortLabel}</span></div>
+         </button>;
+        })}
+       </div>
+       <p className="theme-hint">{getTheme(theme).tagline}</p>
+       <label>Your invitation
+        <textarea name="description" required maxLength={240} rows={3} value={description} onChange={e=>setDescription(e.target.value)}/>
+       </label>
+       <div className="starter-row">
+        <span className="eyebrow"><Sparkles size={12}/> Starter ideas</span>
+        <div className="starter-chips">
+         {getTheme(theme).prompts.map(prompt=><button type="button" key={prompt} className={'starter-chip '+(description===prompt?'active':'')} onClick={()=>setDescription(prompt)}>{prompt}</button>)}
+        </div>
+       </div>
+       <button className="primary" disabled={busy}>Post invitation <ArrowUpRight size={17}/></button>
+      </form>
+     </section>}
+     {mine.invitations.map((i:Row)=>{
+      const t=getTheme(i.theme);const ThemeIcon=t.icon;
+      return <article className="paper own-card" key={i.id}>
+       <div className="own-head">
+        <span className="theme-pill" style={{background:t.tint,color:t.accent}}><ThemeIcon size={13}/> {t.title} · {i.status}</span>
+        {i.status==='open'&&<button className="quiet" disabled={busy} onClick={()=>void run(async()=>{await api('/lists/invitations/'+i.id+'/close','POST',{});await refresh();})}>Close invitation</button>}
+       </div>
+       <h2>{i.description}</h2>
+       {i.status==='open'&&<>
+        <h3>Private replies · {i.replies.length}</h3>
+        {!i.replies.length&&<p className="muted">The first contribution is still to come. Replies are visible only to you.</p>}
+        {i.replies.map((r:Row)=><div className="reply-card" key={r.id}>
+         <div className="mini-person">
+          <Portrait src={r.person.photo_url} name={r.person.name}/>
+          <div><h3>{r.person.name}, {r.person.age} {r.person.username&&<span className="handle-inline">@{r.person.username}</span>}</h3><p>{r.person.city} · {r.person.bio}</p></div>
+         </div>
+         <blockquote style={{borderLeft:`3px solid ${t.accent}`}}><strong>{r.item}</strong><p>{r.note}</p></blockquote>
+         {accept?.id===r.id?entryForm(`Add ${t.noun} two & match`,'/lists/replies/'+r.id+'/accept',async()=>{setAccept(null);await refresh();setTab('matches');},i.theme):<button className="primary" onClick={()=>{setTheme(t.id);setAccept(r);}}>Add {t.noun} two &amp; match</button>}
+         <button className="quiet" disabled={busy} onClick={()=>void run(async()=>{await api('/lists/replies/'+r.id+'/pass','POST',{});await refresh();})}>Pass on this reply</button>
+        </div>)}
+       </>}
+      </article>;
+     })}
+     {mine.replies.length>0&&<section className="paper own-card">
+      <h2>Your contributions</h2>
+      {mine.replies.map((r:Row)=><div className="reply-card" key={r.id}>
+       <p className="muted">{r.description}</p>
+       <h3>{r.item}</h3>
+       <p>{r.note?`${r.note} · `:''}<span className="eyebrow">{r.status}</span></p>
+       {r.status==='pending'&&<button className="secondary" disabled={busy} onClick={()=>void run(async()=>{await api('/lists/replies/'+r.id+'/withdraw','POST',{});await refresh();})}>Withdraw contribution</button>}
+      </div>)}
+     </section>}
+    </>:<>
+     <div className="section-title discovery-title">
+      <div>
+       <p className="eyebrow">LESS SCROLLING. MORE SOMETHING.</p>
+       <h1>A small invitation.<br/><em>A real beginning.</em></h1>
+       <p>Someone brings the idea. You bring the first little thing — no small talk required.</p>
+      </div>
+      <button className="secondary refresh-pill" disabled={busy} onClick={()=>void run(refresh)}><RefreshCw size={14}/> Refresh invitations</button>
+     </div>
+
+     <div className="search-bar-wrap">
+      <label className="search-box" aria-label="Search people by username or name">
+       <Search size={16}/>
+       <input type="search" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)} placeholder="Search by @username or name (e.g. @ananya)…"/>
+       {searchQuery&&<button type="button" className="search-clear" aria-label="Clear search" onClick={()=>{setSearchQuery('');setSearchResults(null);}}><X size={15}/></button>}
+      </label>
+      <span className="search-hint">Only mutually eligible, unblocked profiles in Bengaluru appear.</span>
+     </div>
+
+     {searchQuery.trim().replace(/^@+/,'').length>=2&&<section className="search-results paper" aria-live="polite">
+      <div className="search-results-head">
+       <span className="eyebrow">PEOPLE MATCHING “{searchQuery.trim()}”</span>
+       {searching&&<span className="muted">Searching…</span>}
+      </div>
+      {!searching&&searchResults&&searchResults.length===0?<p className="muted">No eligible people match that handle or name in Bengaluru right now.</p>:searchResults&&<div className="search-grid">
+       {searchResults.map(person=>{
+        const inv=person.invitation;
+        const t=inv?getTheme(inv.theme):null;
+        const Icon=t?.icon;
+        return <article className="search-person" key={person.id}>
+         <Portrait src={person.photo_url} name={person.name} className="search-avatar"/>
+         <div className="search-person-body">
+          <div className="search-person-top">
+           <h3>{person.name}, {person.age}</h3>
+           <span className="handle-pill">@{person.username}</span>
+          </div>
+          <p className="muted">{person.bio}</p>
+          {inv&&t&&Icon?<>
+           <div className="search-invite-preview">
+            <span className="theme-pill" style={{background:t.tint,color:t.accent}}><Icon size={12}/> {t.title}</span>
+            <p>{inv.description}</p>
+           </div>
+           {inv.replied?<span className="muted">Already replied · check My invitations</span>:<button type="button" className="primary search-open-btn" onClick={()=>{
+            const card={...inv,person:{id:person.id,username:person.username,name:person.name,age:person.age,city:person.city,bio:person.bio,photo_url:person.photo_url}};
+            setCards(prev=>[card,...prev.filter(c=>c.id!==inv.id)]);
+            setDiscoverFilter('all');
+            setRespond(card);
+            setTheme(t.id);
+            setSearchQuery('');
+            setSearchResults(null);
+           }}>Open invitation <ArrowUpRight size={15}/></button>}
+          </>:<p className="muted search-no-invite">No open invitation posted yet.</p>}
+         </div>
+        </article>;
+       })}
+      </div>}
+     </section>}
+
+     {cards.length>1&&<div className="filter-bar" role="group" aria-label="Filter invitations by theme">
+      <button className={discoverFilter==='all'?'active':''} onClick={()=>{setDiscoverFilter('all');setRespond(null);}}>All ({cards.length})</button>
+      {THEME_LIST.filter(t=>cards.some(c=>c.theme===t.id)).map(t=>{
+       const Icon=t.icon;
+       return <button key={t.id} className={discoverFilter===t.id?'active':''} onClick={()=>{setDiscoverFilter(t.id);setRespond(null);}}><Icon size={14}/>{t.title}</button>;
+      })}
+     </div>}
+
+     {active?(()=>{
+      const t=getTheme(active.theme);const ThemeIcon=t.icon;
+      return <div className="invitation-layout">
+       <article className="discovery-invite paper">
+        <div className="discovery-portrait">
+         <Portrait src={active.person.photo_url} name={active.person.name}/>
+         <div className="portrait-scrim"/>
+         <div className="portrait-overlay">
+          <span className="eyebrow">AN INVITATION FROM</span>
+          <h2>{active.person.name}, {active.person.age}</h2>
+          <p>{active.person.username&&<>@{active.person.username} · </>}<MapPin size={13}/> {active.person.city}</p>
+         </div>
+        </div>
+        <div className="invite-content">
+         <span className="theme-pill" style={{background:t.tint,color:t.accent}}><ThemeIcon size={14}/> {t.badge} · TWO PEOPLE</span>
+         <h2 className="invite-title">{active.description}</h2>
+         <p className="author-bio">{active.person.bio}</p>
+         <div className="six-dots" aria-label="Step 1 of 6">{['01','02','03','04','05','06'].map(n=><span key={n}>{n}</span>)}</div>
+         {respond?.id===active.id?entryForm(`Send the first ${t.noun}`,'/lists/invitations/'+active.id+'/reply',async()=>{setRespond(null);await refresh();setNotice('Your contribution is sent, privately. You can withdraw it in My invitations.');},active.theme):<button className="primary full" onClick={()=>{setRespond(active);setTheme(t.id);}}>Add the first {t.noun} <ArrowUpRight size={18}/></button>}
+         <p className="fine">They add item two to match. Your list and chat open together.</p>
+         <div className="invite-secondary-row">
+          <button className="quiet" onClick={()=>void run(async()=>{await api('/lists/invitations/'+active.id+'/seen','POST',{});setCards(cards.filter(c=>c.id!==active.id));setRespond(null);})}>Maybe another invitation <ArrowRight size={14}/></button>
+         </div>
+         <details className="safety-actions"><summary>Report this invitation</summary><form onSubmit={e=>{e.preventDefault();const reason=new FormData(e.currentTarget).get('reason');void run(async()=>{await api('/invitations/'+active.id+'/report','POST',{reason});setNotice('Report sent for review.');});}}><label>Reason<textarea name="reason" required maxLength={1000}/></label><button className="secondary">Send invitation report</button></form></details>
+         <SafetyActions target={active.author} onDone={()=>void run(refresh)}/>
+        </div>
+       </article>
+       <aside className="discovery-aside">
+        <div className="aside-card">
+         <Flower2 size={34}/>
+         <p className="eyebrow">QUIET DEPTH, NOT NOISE</p>
+         <h2>Good chemistry doesn’t need <em>a loud room.</em></h2>
+         <p>Introverted, low-battery, or tired of small talk? Start with a song, a comfort book, a film, a dish, or a quiet night-in ritual.</p>
+        </div>
+        <div className="aside-note">
+         <ShieldCheck size={18}/>
+         <div>
+          <h3>Your pace. Always.</h3>
+          <p>One invitation. A private reply. A mutual choice before chat opens.</p>
+         </div>
+        </div>
+        <button className="secondary full" onClick={()=>setTab('mine')}>Write your own invitation <Plus size={16}/></button>
+       </aside>
+      </div>;
+     })():discoverFilter!=='all'&&cards.length>0?<Empty title={`No ${getTheme(discoverFilter).title.toLowerCase()} invitations right now.`} text="Try switching back to all themes, or create one yourself." action={()=>setDiscoverFilter('all')} label="Show all invitations"/>:<Empty title={me.account.paused?'A little breathing room.':'No invitations just yet.'} text={me.account.paused?'Your discovery is paused. Resume from your profile whenever you’re ready.':'There are no open invitations that fit both people’s preferences in Bengaluru right now.'} action={()=>setTab(me.account.paused?'profile':'mine')} label={me.account.paused?'Manage discovery':'Create an invitation'}/>}
+    </>}
+   </>}
+  </main>
+
+  <footer className="u-footer"><span className="u-brand">unfold.</span><p>Small things. Shared beginnings.</p><span>Made with intention · Bengaluru</span></footer>
  </div>;
 }
-function Portrait({person}:{person:Person}){const [failed,setFailed]=useState(false);useEffect(()=>setFailed(false),[person.photo_url]);return person.photo_url&&!failed?<img src={person.photo_url} alt={person.name} onError={()=>setFailed(true)}/>:<div className="portrait-fallback"><Flower2 size={70}/><span>{person.name.charAt(0)}</span></div>;}
-function Empty({title,text,action,label,secondary,icon}:{title:string;text:string;action:()=>void;label:string;secondary?:()=>void;icon?:string}){return <div className="empty"><span className="empty-icon">{icon==='heart'?<Heart size={36}/>:<Compass size={36}/>}</span><h2>{title}</h2><p>{text}</p><button className="primary" onClick={action}>{label}</button>{secondary&&<button className="switch-auth" onClick={secondary}>Check for new people</button>}</div>;}
-function ProfileEditor({profile,busy,onSave,pilot}:{profile:FormProfile|null;busy:boolean;onSave:(p:FormProfile)=>void;pilot:boolean}){
- const [p,setP]=useState<FormProfile>(profile||{...blank,city:pilot?'Bengaluru':''});const [photoError,setPhotoError]=useState('');const [uploading,setUploading]=useState(false);const [step,setStep]=useState(0);
- function change(key:keyof FormProfile,value:string|number){setP(prev=>({...prev,[key]:value}));}
- function submit(e:FormEvent){e.preventDefault();if(step<2)setStep(step+1);else onSave(p);}
- const maxBirth=new Date();maxBirth.setFullYear(maxBirth.getFullYear()-18);
- return <div className="onboarding"><aside><span className="overline coral">{profile?'MAKE IT YOUR OWN':'HELLO, YOU'}</span><h2>A profile that<br/>feels like you.</h2><p>You don’t need the perfect words.<br/>Just the honest ones.</p><div className="steps">{['The basics','Your story','Your kind of person'].map((s,i)=><button key={s} className={i===step?'selected':''} onClick={()=>{if(profile||i<step)setStep(i);}} disabled={!profile&&i>step}><span>{i<step?<Check size={15}/>:i+1}</span>{s}</button>)}</div><div className="onboard-note"><ShieldCheck size={23}/><p>Your birth date stays private. Only your age appears on your profile.</p></div></aside><form className="profile-form" onSubmit={submit}><span className="overline">STEP {step+1} OF 3</span><h2>{['Let’s start with the basics.','It’s the little things.','Who would you like to meet?'][step]}</h2>{step===0?<><label>First name<input required maxLength={40} value={p.name} onChange={e=>change('name',e.target.value)} placeholder="What should we call you?"/></label><div className="form-row"><label>Date of birth<input required type="date" max={maxBirth.toISOString().slice(0,10)} value={p.birthDate} onChange={e=>change('birthDate',e.target.value)}/></label><label>Gender<select value={p.gender} onChange={e=>change('gender',e.target.value)}><option>Woman</option><option>Man</option><option>Nonbinary</option></select></label></div><label>City<input required maxLength={80} value={p.city} onChange={e=>change('city',e.target.value)} placeholder="Where’s home?"/></label><label>Profile photo <span className="optional">optional · JPEG/PNG, under 2 MB</span><input type="file" accept="image/jpeg,image/png" disabled={uploading} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;setPhotoError('');if(file.size>2*1024*1024){setPhotoError('Choose an image under 2 MB.');return;}setUploading(true);try{const form=new FormData();form.append('file',file);const data=await api('/me/photo','POST',form);change('photoUrl',data.url);}catch(e){setPhotoError((e as Error).message);}finally{setUploading(false);}}}/></label>{uploading&&<p role="status">Saving photo…</p>}{p.photoUrl&&<img className="profile-photo-preview" src={p.photoUrl} alt="Your profile photo"/>}{photoError&&<p className="error" role="alert">{photoError}</p>}</>:step===1?<><label>A little about you<textarea required maxLength={500} rows={3} value={p.bio} onChange={e=>change('bio',e.target.value)} placeholder="The things you love, what lights you up…"/></label><label>My idea of a great first date<textarea required maxLength={240} rows={3} value={p.prompt} onChange={e=>change('prompt',e.target.value)} placeholder="A long walk with absolutely no destination…"/></label><label>Your interests<input required maxLength={200} value={p.interests} onChange={e=>change('interests',e.target.value)} placeholder="Coffee, hiking, live music"/></label><p className="field-note">Separate your interests with commas.</p></>:<><label>I’m interested in<select value={p.interestedIn} onChange={e=>change('interestedIn',e.target.value)}><option>Everyone</option><option>Woman</option><option>Man</option><option>Nonbinary</option></select></label><div className="form-row"><label>Minimum age<input required type="number" min={18} max={100} value={p.minAge} onChange={e=>change('minAge',Number(e.target.value))}/></label><label>Maximum age<input required type="number" min={p.minAge} max={100} value={p.maxAge} onChange={e=>change('maxAge',Number(e.target.value))}/></label></div><div className="preference-note"><Users size={25}/><p>Discovery respects both people’s age and gender preferences. {pilot?'This pilot is limited to Bengaluru.':'This evaluator demo includes fictional profiles.'}</p></div></>}<div className="form-actions">{step>0&&<button type="button" className="secondary" onClick={()=>setStep(step-1)}>Back</button>}<button className="primary" disabled={busy||uploading}>{busy?'Saving…':step===2?'Save & discover':'Continue'}</button></div></form></div>;
+
+function Empty({title,text,action,label}:{title:string;text:string;action:()=>void;label:string}){
+ return <section className="u-empty paper"><Flower2 size={42}/><h2>{title}</h2><p>{text}</p><button className="primary" onClick={action}>{label}</button></section>;
 }
