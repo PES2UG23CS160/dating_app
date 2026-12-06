@@ -33,10 +33,12 @@ class SeedWallet {
         out.put("advanced",db.queryForObject("SELECT EXISTS(SELECT FROM discovery_access WHERE owner=?)",Boolean.class,u));
         out.put("referralPolicy",db.queryForMap("SELECT * FROM referral_policy"));
         out.put("verified",db.queryForObject("SELECT EXISTS(SELECT FROM oneid WHERE owner=? AND verified)",Boolean.class,u));
+        out.put("livenessAt",db.queryForList("SELECT mock_liveness_at FROM oneid WHERE owner=? AND mock_liveness_at IS NOT NULL",u).stream().findFirst().map(m->m.get("mock_liveness_at")).orElse(null));
+        out.put("reviewStatus",db.queryForList("SELECT status FROM verification_reviews WHERE owner=?",u).stream().findFirst().map(m->m.get("status")).orElse(null));
         out.put("prices",db.query("SELECT feature,seeds FROM feature_prices",rs->{var m=new HashMap<String,Integer>();while(rs.next())m.put(rs.getString(1),rs.getInt(2));return m;}));
         out.put("packages",db.queryForList("SELECT * FROM recharge_packages ORDER BY paise"));
         out.put("history",db.queryForList("SELECT reason,reference,sum(delta) AS amount,max(created_at) AS time FROM seed_entries JOIN seed_lots ON lot=seed_lots.id WHERE wallet=? GROUP BY reason,reference ORDER BY time DESC LIMIT 60",w));
-        out.put("lots",db.queryForList("SELECT remaining,expires_at FROM seed_balances WHERE wallet=? AND expires_at>now() AND remaining>0 ORDER BY expires_at",w));
+        out.put("lots",db.queryForList("SELECT kind,remaining,expires_at FROM seed_balances WHERE wallet=? AND expires_at>now() AND remaining>0 ORDER BY expires_at",w));
         out.put("consumed",db.queryForObject("SELECT coalesce(-sum(delta),0) FROM seed_entries JOIN seed_lots ON lot=seed_lots.id WHERE wallet=? AND reason IN ('invitation','shared_list','conversation','activity','Demo feature usage','itinerary','advanced_discovery','DateLab discount','DateLab reversal')",Long.class,w));
         out.put("orders",db.queryForList("SELECT id,seeds,paise,status FROM recharge_orders WHERE wallet=? ORDER BY created_at DESC LIMIT 30",w));
         out.put("saved",db.queryForObject("SELECT coalesce(sum(savings),0) FROM date_bookings WHERE payer=? AND status IN ('confirmed','completed')",Long.class,u));

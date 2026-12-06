@@ -7,8 +7,8 @@ module.exports=async function business({api,denied,browser,base,pass,author,peer
   await denied(partner,'/business/admin');await denied(partner,'/lists');await denied(partner,'/conversations/'+conversation+'/messages');
   const studio=await api(partner,'/business/partner'),desk=await api(admin,'/business/admin');
   assert.ok(studio.listings.length);assert.ok(desk.features.length>=4);
-  const dashboard=await admin.newPage();await dashboard.goto(base);await dashboard.getByRole('heading',{name:'Monetization desk'}).waitFor();await dashboard.getByText('recharge receipts paise').waitFor();
-  const inventory=await partner.newPage();await inventory.goto(base);await inventory.getByRole('heading',{name:'Partner studio'}).waitFor();
+  const dashboard=await admin.newPage();await dashboard.setViewportSize({width:1280,height:900});await dashboard.goto(base);await dashboard.getByRole('heading',{name:'Monetization desk'}).waitFor();await dashboard.getByText('recharge receipts paise').waitFor();await dashboard.screenshot({path:'output/monetization-desk-desktop.png',fullPage:true});
+  const inventory=await partner.newPage();await inventory.setViewportSize({width:1280,height:900});await inventory.goto(base);await inventory.getByRole('heading',{name:'Partner studio'}).waitFor();await inventory.screenshot({path:'output/partner-studio-desktop.png',fullPage:true});
   await api(ira,'/auth/demo/dates/Ira','POST');await api(nikhil,'/auth/demo/dates/Nikhil','POST');
   const empty=await api(nikhil,'/seeds');assert.equal(empty.balances.promotional||0,0);
   await denied(nikhil,'/lists/advanced?acceptedSeeds=25','POST');
@@ -50,7 +50,12 @@ module.exports=async function business({api,denied,browser,base,pass,author,peer
   await new Promise(resolve=>setTimeout(resolve,Math.max(0,+visit-Date.now()+300)));
   await api(partner,'/business/redeem/'+confirmed.ticket,'POST');await denied(partner,'/business/redeem/'+confirmed.ticket,'POST');
   await api(author.ctx,ref+'/review?stars=4','POST');assert.equal((await api(author.ctx,'/seeds')).balances.partner,5);
-  pass('Full payment, ticket fulfillment, single partner-funded reward and completed-visit review');
+  const campStarts=new Date(Date.now()-60000).toISOString(),campEnds=new Date(Date.now()+3600000).toISOString();
+  await api(admin,'/business/campaigns','POST',{experience:mine.id,title:'Verified studio promo',starts:campStarts,ends:campEnds,frequency:2,clickPaise:200});
+  const createdCamp=(await api(admin,'/business/admin')).campaigns.find(c=>c.title==='Verified studio promo');
+  assert.ok(createdCamp);
+  await api(admin,'/business/campaigns/'+createdCamp.id+'?enabled=false','POST');
+  pass('Full payment, ticket fulfillment, single partner-funded reward, campaign management and completed-visit review');
   const regular=(await api(author.ctx,'/datelab/'+mine.id+'/slots')).find(s=>!s.drop_price&&new Date(s.starts_at)>Date.now()+2*86400000);
   await api(partner,'/planning/groups','POST',{experience:mine.id,threshold:2,price:regular.price-100,deadline:new Date(Date.now()+600000).toISOString()});
   const group=(await api(ira,'/planning/groups')).filter(g=>g.experience===mine.id).sort((a,b)=>b.id-a.id)[0];

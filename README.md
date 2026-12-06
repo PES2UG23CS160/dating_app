@@ -2,7 +2,7 @@
 
 **A small invitation. A real beginning.** A mobile-first dating MVP for the eLitmus product assignment. Someone proposes a list of six; a respondent contributes item one; the author chooses them by adding item two. The match opens with both attributed entries already saved, alongside private chat. Supported themes include music, food, quiet nights (for introverts/low-social-battery connections), books, films & shows, and games & hobbies.
 
-Built on the repository’s React/TypeScript, Spring Boot/JDBC, PostgreSQL and Docker Compose foundation. Existing migrations are preserved; V3–V6 add invitation lists, themes, usernames and private read state. The previous mutual-like endpoints are removed from the active API.
+Built on the repository’s React/TypeScript, Spring Boot/JDBC, PostgreSQL and Docker Compose foundation. Existing migrations are preserved; V3–V6 add invitation lists, themes, usernames and private read state, and V7–V14 add the Unfold Seeds wallet, OneID verification, Connect Guard, DateLab marketplace, mutual planning and commercial operations. The previous mutual-like endpoints are removed from the active API.
 
 ## Start locally
 
@@ -95,11 +95,15 @@ The root deployment image was also built locally with `docker build -t unfold-su
 ## Source map and API
 
 - `frontend/src/App.tsx`: invitation discovery, author inbox, shared list/chat and evaluator access.
+- `frontend/src/Commerce.tsx`: Seed wallet, simulated recharge checkout, DateLab catalogue, booking flow and reusable `Sponsored` component.
+- `frontend/src/Business.tsx`: mutual planning tools, partner studio and commercial monetization desk.
 - `frontend/src/ProfileEditor.tsx`: profile and preference editor; `Pilot.tsx`: safety, account and moderation controls.
-- `frontend/src/unfold.css`: current responsive visual design; existing base styles remain in `styles.css`.
+- `frontend/src/unfold.css` & `frontend/src/commerce.css`: responsive visual design; existing base styles remain in `styles.css`.
 - `backend/src/main/java/com/unfold/Lists.java`: discovery, replies, transactional acceptance, shared entries.
+- `Seeds.java`, `SeedWallet.java`, `CommerceProviders.java`, `ContactGuard.java`: Seed ledger, simulated recharge/OTP adapters, OneID and contact filtering.
+- `DateLab.java`, `Planning.java`, `Operations.java`, `BusinessManagement.java`, `CommerceDemo.java`: DateLab checkout, mutual planning, Group Unlock, Reverse Booking, campaigns, partner studio and commercial admin APIs.
 - `Demo.java`: isolated seed/login/reset; `VerificationMail.java`: SMTP verification; `ContentModeration.java`: invitation reports/hiding.
-- `backend/src/main/resources/db/migration/`: versioned Flyway migrations.
+- `backend/src/main/resources/db/migration/`: versioned Flyway migrations (`V1`–`V14`).
 - `compose.yaml`: database, backend, frontend and local inbox; `compose.test.yaml`: isolated browser test runner.
 
 API calls use session cookies and `/api/csrf` tokens for mutations. Key routes:
@@ -119,6 +123,9 @@ API calls use session cookies and `/api/csrf` tokens for mutations. Key routes:
 | `POST /api/conversations/{id}/unmatch` | Close shared space |
 | `POST /api/profiles/{id}/block`, `/report` | Safety controls |
 | `POST /api/lists/pause`; `DELETE /api/me` | User control |
+| `/api/seeds/**` | Seed wallet, OneID mock OTP/liveness, simulated recharge orders/webhooks |
+| `/api/datelab/**`; `/api/planning/**` | DateLab catalogue, quotes, bookings, itinerary, preferences, Group Unlock, Reverse Booking |
+| `/api/business/**` | Partner studio, commercial monetization desk and contextual ad placements |
 | `/api/admin/**` | Verified moderator-only actions |
 
 ## Deployment
@@ -139,4 +146,4 @@ Native development: Node 22 (`npm ci`, `npm run dev` in `frontend`) and the Java
 
 ## Third-party components and limitations
 
-React, TypeScript, Vite, Tailwind CSS (existing base styles), Lucide icons; Spring Boot/Security/JDBC/Mail, Nimbus JWT, BCrypt, Flyway; PostgreSQL 16, Nginx, Eclipse Temurin/Maven, Docker Compose; Mailpit for local mail; Playwright and Chromium for tests. Check each upstream license before redistribution. Demo portraits are illustrative Unsplash images fetched over HTTPS; there is no music streaming, album-art, café, payments or venue API. External portraits require network access. Email password recovery and simulated mobile verification are available. Push notifications, GPS location, independent identity proof and real-time typing indicators are future integrations. Existing legacy activity tables are retained to preserve prior data, but the active product uses the six-item list.
+React, TypeScript, Vite, Tailwind CSS (existing base styles), Lucide icons, `qrcode.react`; Spring Boot/Security/JDBC/Mail, Nimbus JWT, BCrypt, Flyway; PostgreSQL 16, Nginx, Eclipse Temurin/Maven, Docker Compose; Mailpit for local mail; Playwright and Chromium for tests. Check each upstream license before redistribution. Demo portraits and DateLab category photographs are illustrative Unsplash images, not real members or commercial partnerships. Email password recovery, simulated mobile OTP verification, simulated liveness consent and simulated local payments are included for demo mode; live payment gateways, SMS/liveness providers, push notifications, GPS location and real-time typing indicators are future integrations. Existing legacy activity tables are retained to preserve prior data, but the active product uses the six-item list.

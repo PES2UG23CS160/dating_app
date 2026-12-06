@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-03T15:36:16.347Z",
+  "at": "2026-12-06T15:28:56.648Z",
   "passed": [
     "Two independent Chromium sessions: post → reply → two attributed entries → third track → chat → refresh → unmatch closes list and chat; mobile and desktop overflow checks",
     "Normal sign-up delivers email to Mailpit; unverified access denied; email verification and explicit dating consent work",
@@ -7,14 +7,25 @@
     "One-sided preferences excluded and rejected server-side; compatible profiles included; demo and normal pools isolated",
     "Withdrawal before acceptance prevents a match",
     "Simultaneous acceptance yields exactly one match; retry does not duplicate either initial entry",
+    "Welcome ledger, server-priced recharge, signature rejection, replay, failure, refund and ownership",
+    "Mutual selection, quote limits, authorized confirmation, inventory, split settlement, duplicate calls and Seed restoration",
+    "Concurrent feature activations share one entitlement and one wallet debit",
+    "Failed feature charges nothing, concurrent unlock charges once, ContactGuard blocks unconsented contact, and split payment failure restores slot",
+    "Role guards, campaign daily cap and matching private date preferences",
+    "Partner and commercial administrator UI, private-data restrictions, catalogue details, wallet and insufficient balance",
+    "Two connected pairs race for the last slot. Expiration reverses the first split payment",
+    "Full payment, ticket fulfillment, single partner-funded reward, campaign management and completed-visit review",
+    "Group threshold unlocks a quote, private provider bid wins on price and settles through mutual checkout",
     "Private list and chat reject unrelated account; alternating turns, entry retries, six-item limit and continued chat verified",
     "Unread messages persist until opened and only a participant can mark them read",
+    "Mutual-consent contact sharing requires both consents and lifts ContactGuard without extra charge",
     "Blocking closes private access and future discovery/contact; reporting after connection ends works",
     "Paused author excluded from discovery",
     "Verified moderator reviews and hides reported content, dismisses report, suspends/restores account; suspension revokes sessions",
     "No browser JavaScript errors",
     "Demo reset preserves normal account invitations",
     "Introvert-friendly and expanded themes (quiet, books, movies, games) supported",
-    "Instagram-style @username search enforces uniqueness, blocks, pool isolation, and email/birth-date privacy"
+    "Instagram-style @username search enforces uniqueness, blocks, pool isolation, and email/birth-date privacy",
+    "Verified referral requires a real first match. Re-registering a deleted account phone cannot mint another welcome reward"
   ]
 }

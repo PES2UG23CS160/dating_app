@@ -58,10 +58,21 @@ class Planning {
     @PostMapping("/groups") void group(@AuthenticationPrincipal Jwt j,@Valid @RequestBody Group g){
         if(db.update("INSERT INTO group_offers(experience,threshold,price,deadline) SELECT id,?,?,? FROM experiences WHERE id=? AND provider=? AND price>? AND payout<=?",g.threshold(),g.price(),java.sql.Timestamp.from(g.deadline()),g.experience(),ops.partner(ops.user(j)),g.price(),g.price())==0)throw Seeds.conflict("Choose a discount between payout and exclusive price.");
     }
-    @GetMapping("/groups") List<Map<String,Object>> groups(){return db.queryForList("""
-        SELECT g.*,e.title,(SELECT count(*) FROM (SELECT conversation FROM group_commitments c JOIN conversations v ON v.id=c.conversation WHERE c.offer=g.id AND NOT v.closed GROUP BY conversation HAVING count(*)=2) pairs) AS pairs
+    @GetMapping("/groups") List<Map<String,Object>> groups(@AuthenticationPrincipal Jwt j,@RequestParam(required=false) Long conversation){
+        long u=ops.user(j);
+        if(conversation==null){
+            return db.queryForList("""
+            SELECT g.*,e.title,(SELECT count(*) FROM (SELECT conversation FROM group_commitments c JOIN conversations v ON v.id=c.conversation WHERE c.offer=g.id AND NOT v.closed GROUP BY conversation HAVING count(*)=2) pairs) AS pairs
+            FROM group_offers g JOIN experiences e ON e.id=g.experience WHERE e.published AND deadline>now() ORDER BY deadline
+            """);
+        }
+        guard.conversation(conversation,u);
+        return db.queryForList("""
+        SELECT g.*,e.title,(SELECT count(*) FROM (SELECT conversation FROM group_commitments c JOIN conversations v ON v.id=c.conversation WHERE c.offer=g.id AND NOT v.closed GROUP BY conversation HAVING count(*)=2) pairs) AS pairs,
+        EXISTS(SELECT FROM group_commitments WHERE offer=g.id AND conversation=? AND owner=?) AS committed
         FROM group_offers g JOIN experiences e ON e.id=g.experience WHERE e.published AND deadline>now() ORDER BY deadline
-        """);}
+        """,conversation,u);
+    }
     @PostMapping("/groups/{id}/{conversation}") void commit(@AuthenticationPrincipal Jwt j,@PathVariable long id,@PathVariable long conversation){
         long u=ops.user(j);guard.conversation(conversation,u);db.update("INSERT INTO group_commitments SELECT id,?,? FROM group_offers WHERE id=? AND deadline>now() ON CONFLICT DO NOTHING",conversation,u,id);
     }

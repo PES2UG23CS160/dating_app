@@ -1,8 +1,9 @@
 import {useEffect,useRef,useState,type CSSProperties,type FormEvent} from 'react';
-import {Flower2,ArrowUpRight,ArrowRight,RefreshCw,Search,X,Compass,Heart,Plus,UserRound,LogOut,ArrowLeft,Send,ShieldCheck,Sparkles,MapPin,Moon,ListMusic,MessageCircleHeart} from 'lucide-react';
+import {ArrowUpRight,ArrowRight,RefreshCw,Search,X,Compass,Heart,Plus,UserRound,LogOut,ArrowLeft,Send,ShieldCheck,Sparkles,MapPin,Moon,ListMusic,MessageCircleHeart,Sprout} from 'lucide-react';
+import {UnfoldMark} from './Logo';
 import {SharedActivity} from './Conversation';
 import {Business} from './Business';
-import {Wallet,Marketplace,balance} from './Commerce';
+import {Wallet,Marketplace,Sponsored,balance} from './Commerce';
 import {api} from './api';
 import {ProfileEditor} from './ProfileEditor';
 import {AccountControls,Admin,SafetyActions} from './Pilot';
@@ -27,6 +28,7 @@ export default function App(){
  const [notice,setNotice]=useState('');
  const [businessDemo,setBusinessDemo]=useState(false);
  const [wallet,setWallet]=useState<Row>({});
+ const [ad,setAd]=useState<Row|null>(null);
  const [tab,setTab]=useState(new URLSearchParams(location.search).has('deal')?'datelab':'discover');
  const [auth,setAuth]=useState('');
  const [cards,setCards]=useState<Row[]>([]);
@@ -51,6 +53,7 @@ export default function App(){
   const m=await account();
   if(['partner','demo_admin'].includes(m.role))return;
   const [own,shared,w]=await Promise.all([api('/lists/mine'),api('/lists'),api('/seeds')]);setWallet(w);
+  if(w.simulated&&!ad)api('/business/placement','POST').then(setAd).catch(()=>{});
   setMine(own);setMatches(shared.lists);
   if(m.profile.name&&m.account.verified&&m.consented&&!m.account.paused)setCards(await api('/lists/discover'));
   else setCards([]);
@@ -140,7 +143,7 @@ export default function App(){
   }
  }
 
- if(me&&['partner','demo_admin'].includes(me.role))return <Business role={me.role} logout={()=>void run(async()=>{await api('/auth/logout','POST');setMe(null);setWallet({});setAuth('');})}/>;
+ if(me&&['partner','demo_admin'].includes(me.role))return <Business role={me.role} logout={()=>void run(async()=>{await api('/auth/logout','POST');setMe(null);setWallet({});setAd(null);setAuth('');})}/>;
  const p=me?.profile;
  const filteredCards=discoverFilter==='all'?cards:cards.filter(c=>c.theme===discoverFilter);
  const active=filteredCards[0];
@@ -150,7 +153,7 @@ export default function App(){
 
  return <div className="unfold-app">
   <header className="u-header">
-   <a className="u-brand" href="/" aria-label="Unfold home"><Flower2/>unfold<span>.</span></a>
+   <a className="u-brand" href="/" aria-label="Unfold home"><UnfoldMark size={28}/>unfold<span>.</span></a>
 
    {me&&<nav className="u-nav-desktop" aria-label="Main navigation">
     {[
@@ -168,9 +171,9 @@ export default function App(){
    <div className="u-header-right">
     <span className="u-location">Bengaluru · 18+</span>
     {me?<>
-     {wallet.simulated&&<button className="quiet wallet-link" onClick={()=>{setTab('wallet');setSelected(null);void run(refresh);}}><span key={balance(wallet)} className="seed-count">{balance(wallet)} Seeds</span></button>}
+     {wallet.simulated&&<button className="quiet wallet-link" onClick={()=>{setTab('wallet');setSelected(null);void run(refresh);}}><Sprout size={14} aria-hidden="true"/><span key={balance(wallet)} className="seed-count">{balance(wallet)} Seeds</span></button>}
      {p?.name&&<span className="u-avatar" title={p.name}>{p.name.slice(0,1)}</span>}
-     <button className="quiet signout-btn" aria-label="Sign out" onClick={()=>void run(async()=>{await api('/auth/logout','POST',{});setMe(null);setSelected(null);setAuth('');})}><LogOut size={18}/></button>
+     <button className="quiet signout-btn" aria-label="Sign out" onClick={()=>void run(async()=>{await api('/auth/logout','POST',{});setMe(null);setWallet({});setAd(null);setSelected(null);setAuth('');})}><LogOut size={18}/></button>
     </>:<button className="quiet login-btn" onClick={()=>setAuth('login')}>Log in <ArrowUpRight size={16}/></button>}
    </div>
   </header>
@@ -189,15 +192,15 @@ export default function App(){
   </nav>}
 
   <main className="u-main">
-   {error&&<div className="u-alert" role="alert">{error}{error.includes('eligible Seeds')&&<button onClick={()=>{setTab('wallet');setSelected(null);setError('');void run(refresh);}}>View balance &amp; recharge</button>}<button onClick={()=>setError('')}>Dismiss</button></div>}
+   {error&&<div className="u-alert" role="alert"><span>{error}</span>{error.includes('eligible Seeds')&&<div className="insufficient-panel"><p>Current balance: <strong>{balance(wallet)} Seeds</strong>. Your draft and connections remain preserved.</p>{!wallet.verified&&<p>Verify your mobile number in Seed wallet to claim <strong>500 complimentary Seeds</strong>.</p>}<button type="button" className="secondary" onClick={()=>{setTab('wallet');setSelected(null);setError('');void run(refresh);}}>View balance &amp; recharge</button></div>}<button onClick={()=>setError('')}>Dismiss</button></div>}
    {notice&&<p className="u-notice" role="status">{notice}</p>}
 
-   {loading?<div className="u-empty paper" role="status"><Flower2 className="spin"/><h2>Opening a new chapter…</h2></div>:!me?<>
+   {loading?<div className="u-empty paper" role="status"><UnfoldMark size={40} spin/><h2>Opening a new chapter…</h2></div>:!me?<>
     {auth?<section className="u-auth paper">
      <button className="quiet" onClick={()=>setAuth('')}><ArrowLeft size={16}/>Back</button>
      <p className="eyebrow">A MEANINGFUL BEGINNING</p>
      <h1>{auth==='recover'?'Recover your account':auth==='reset'?'Choose a new password':auth==='login'?'Welcome back.':'A little about you.'}</h1>
-     <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(async()=>{await api('/auth/'+auth,'POST',{email:f.get('email'),password:f.get('password'),referral:new URLSearchParams(location.search).get('ref'),token:new URLSearchParams(location.search).get('recovery'),campaign:new URLSearchParams(location.search).get('utm_campaign'),birthDate:f.get('birthDate')});if(auth==='recover'||auth==='reset'){setNotice(auth==='recover'?'If eligible, your address will receive a reset link.':'Password updated. Sign in again.');history.replaceState({},'',location.pathname);setAuth('login');return;}if(auth==='register')setNotice('Check your email to verify your address. Local evaluator mail is at localhost:8025.');await refresh();setTab('profile');});}}>
+     <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);const rawRef=new URLSearchParams(location.search).get('ref');const referral=rawRef&&/^[0-9a-f-]{36}$/i.test(rawRef)?rawRef:null;void run(async()=>{await api('/auth/'+auth,'POST',{email:f.get('email'),password:f.get('password'),referral,token:new URLSearchParams(location.search).get('recovery'),campaign:new URLSearchParams(location.search).get('utm_campaign'),birthDate:f.get('birthDate')});if(auth==='recover'||auth==='reset'){setNotice(auth==='recover'?'If eligible, your address will receive a reset link.':'Password updated. Sign in again.');history.replaceState({},'',location.pathname);setAuth('login');return;}if(auth==='register')setNotice('Check your email to verify your address. Local evaluator mail is at localhost:8025.');await refresh();setTab('profile');});}}>
       {auth==='register'&&<label>Date of birth<input required type="date" name="birthDate"/></label>}
       {auth!=='reset'&&<label>Email<input name="email" required type="email" autoComplete="email"/></label>}
       {auth!=='recover'&&<label>Password<input name="password" required type="password" minLength={10} maxLength={72} autoComplete={auth==='login'?'current-password':'new-password'}/></label>}
@@ -239,7 +242,7 @@ export default function App(){
         <p>Build a six-song playlist with me for a rainy Bengaluru evening.</p>
        </div>
       </div>
-      <div className="heart-float" aria-hidden="true"><Heart size={24}/></div>
+      <div className="heart-float" aria-hidden="true"><UnfoldMark size={32} tone="light"/></div>
      </div>
     </section>}
 
@@ -267,6 +270,7 @@ export default function App(){
    </>:<>
     {me.account.demo_pool&&['Ananya','Dev'].includes(p.name)&&<div className="demo-note">FICTIONAL DEMO POOL <span>You’re {p.name}. Use another browser session for {p.name==='Ananya'?'Dev':'Ananya'}.</span><button disabled={busy} onClick={()=>{if(confirm('Reset only the fictional demo invitations, matches and blocks?'))void run(async()=>{await api('/demo/reset','POST',{});setSelected(null);setRespond(null);setAccept(null);await refresh();setNotice('Demo reset. Ananya can post a fresh invitation.');});}}>Reset demo</button></div>}
     {!me.account.verified&&<div className="u-notice">Verify your email before discovering or connecting. For local testing, open <a href="http://localhost:8025" target="_blank" rel="noreferrer">the email inbox</a>.</div>}
+    {me.account.verified&&me.consented&&p?.name&&wallet.simulated&&!wallet.verified&&<div className="u-notice">Complete OneID mobile verification in your <button type="button" className="quiet" onClick={()=>{setTab('wallet');setSelected(null);}}>Seed wallet</button> to claim 500 complimentary Seeds.</div>}
 
     {!me.consented?<section className="paper u-auth">
      <h1>A thoughtful start.</h1>
@@ -286,7 +290,7 @@ export default function App(){
       {wallet.simulated&&<button onClick={()=>setTab('wallet')}>Open Seed wallet</button>}
       <AccountControls onDeleted={()=>setMe(null)}/>
      </section>
-    </>:tab==='wallet'?<Wallet wallet={wallet} run={run} refresh={refresh} busy={busy}/>:tab==='datelab'?<Marketplace wallet={wallet} user={me.id} matches={matches} run={run} refresh={refresh} busy={busy}/>:selected?(()=>{
+    </>:tab==='wallet'?<Wallet wallet={wallet} run={run} refresh={refresh} busy={busy}/>:tab==='datelab'?<Marketplace wallet={wallet} user={me.id} matches={matches} run={run} refresh={refresh} busy={busy} ad={ad}/>:selected?(()=>{
      const t=space?getTheme(space.theme):getTheme(selected.theme);
      const ThemeIcon=t.icon;
      return <>
@@ -314,6 +318,7 @@ export default function App(){
           </div>;
          })}
          <p className="turn-note">{space.entries.length===6?'Six things, one beginning. Keep the conversation going.':space.entries.at(-1).author===me.id?`${selected.person.name} adds the next ${t.noun}.`:`Your turn to add ${t.noun} ${space.entries.length+1}.`}</p>
+         {space.entries.length===6&&<div className="memory-keepsake"><UnfoldMark size={16}/><span>Six of six · Remember forever</span></div>}
          {space.entries.length<6&&space.entries.at(-1).author!==me.id&&entryForm(`Add ${t.noun} ${space.entries.length+1}`,'/lists/'+space.id+'/entries',()=>open(selected),space.theme)}
         </section>
         <aside className="chat-paper paper">
@@ -330,13 +335,15 @@ export default function App(){
            <p>{m.body}</p>
           </div>)}
          </div>
-         <button onClick={()=>void run(async()=>{await api('/conversations/'+selected.conversation+'/sharing','POST',{enabled:!space.consented});await open(selected);})}>{space.consented?'Withdraw contact-sharing consent':'Allow mutual contact sharing'}</button>
-         {space.sharing&&<p>You both allow contact sharing.</p>}
+         <div className="sharing-row">
+          <button type="button" className="secondary" onClick={()=>void run(async()=>{await api('/conversations/'+selected.conversation+'/sharing','POST',{enabled:!space.consented});await open(selected);})}>{space.consented?'Withdraw contact-sharing consent':'Allow mutual contact sharing'}</button>
+          {space.sharing&&<p className="muted">You both allow contact sharing here.</p>}
+         </div>
          {!space.unlocked?<button className="primary" disabled={busy} onClick={()=>void run(async()=>{await api('/conversations/'+selected.conversation+'/unlock?acceptedSeeds='+wallet.prices.conversation,'POST');await open(selected);await refresh();})}>Unlock chat for both · {wallet.prices?.conversation} Seeds</button>:<form className="chat-composer" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const body=new FormData(form).get('message');void run(async()=>{await api('/conversations/'+selected.conversation+'/messages','POST',{body,clientId:crypto.randomUUID()});form.reset();await open(selected);});}}>
           <label>Message<textarea name="message" rows={2} maxLength={2000} required placeholder="Something on your mind?"/></label>
           <button className="primary full" disabled={busy}>Send message <Send size={16}/></button>
          </form>}
-         <details><summary>Optional shared question cards</summary><SharedActivity conversation={selected.conversation} me={me.id} person={{name:selected.person.name}} cost={wallet.simulated?wallet.prices?.activity:undefined} onCharged={refresh}/></details>
+         <details><summary>Optional shared question cards</summary><SharedActivity conversation={selected.conversation} me={me.id} person={{name:selected.person.name}} cost={wallet.simulated?wallet.prices?.activity:undefined} onCharged={refresh} onOpenWallet={()=>{setTab('wallet');setSelected(null);setError('');void run(refresh);}}/></details>
          <SafetyActions target={selected.other} onDone={()=>{setSelected(null);void run(refresh);}} messageId={messages.filter(m=>m.sender!==me.id).at(-1)?.id}/>
         </aside>
        </div>
@@ -523,7 +530,7 @@ export default function App(){
        </article>
        <aside className="discovery-aside">
         <div className="aside-card">
-         <Flower2 size={34}/>
+         <UnfoldMark size={34}/>
          <p className="eyebrow">QUIET DEPTH, NOT NOISE</p>
          <h2>Good chemistry doesn’t need <em>a loud room.</em></h2>
          <p>Introverted, low-battery, or tired of small talk? Start with a song, a comfort book, a film, a dish, or a quiet night-in ritual.</p>
@@ -536,6 +543,7 @@ export default function App(){
          </div>
         </div>
         <button className="secondary full" onClick={()=>setTab('mine')}>Write your own invitation <Plus size={16}/></button>
+        {wallet.simulated&&ad?.token&&<Sponsored ad={ad} open={()=>void run(async()=>{await api('/business/placement/'+ad.token+'/click','POST');setTab('datelab');})}/>}
        </aside>
       </div>;
      })():discoverFilter!=='all'&&cards.length>0?<Empty title={`No ${getTheme(discoverFilter).title.toLowerCase()} invitations right now.`} text="Try switching back to all themes, or create one yourself." action={()=>setDiscoverFilter('all')} label="Show all invitations"/>:<Empty title={me.account.paused?'A little breathing room.':'No invitations just yet.'} text={me.account.paused?'Your discovery is paused. Resume from your profile whenever you’re ready.':'There are no open invitations that fit both people’s preferences in Bengaluru right now.'} action={()=>setTab(me.account.paused?'profile':'mine')} label={me.account.paused?'Manage discovery':'Create an invitation'}/>}
@@ -543,10 +551,10 @@ export default function App(){
    </>}
   </main>
 
-  <footer className="u-footer"><span className="u-brand">unfold.</span><p>Small things. Shared beginnings.</p><span>Made with intention · Bengaluru</span></footer>
+  <footer className="u-footer"><span className="u-brand"><UnfoldMark size={22}/>unfold<span>.</span></span><p>Find someone. Experience together. Remember forever.</p><span>Made with intention · Bengaluru</span></footer>
  </div>;
 }
 
 function Empty({title,text,action,label}:{title:string;text:string;action:()=>void;label:string}){
- return <section className="u-empty paper"><Flower2 size={42}/><h2>{title}</h2><p>{text}</p><button className="primary" onClick={action}>{label}</button></section>;
+ return <section className="u-empty paper"><UnfoldMark size={42}/><h2>{title}</h2><p>{text}</p><button className="primary" onClick={action}>{label}</button></section>;
 }

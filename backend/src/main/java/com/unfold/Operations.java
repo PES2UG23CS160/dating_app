@@ -26,26 +26,34 @@ class Operations {
     @GetMapping("/role") Map<String,String> role(@AuthenticationPrincipal Jwt j){return Map.of("role",role(user(j)));}
     @GetMapping("/admin") Map<String,Object> dashboard(@AuthenticationPrincipal Jwt j){
         admin(user(j));
-        return Map.of("accounts",db.queryForMap("SELECT count(*) AS registered,count(*) FILTER(WHERE verified) AS email_verified,(SELECT count(*) FROM oneid WHERE verified) AS mobile_verified FROM accounts"),
-        "wallet",db.queryForMap("""
+        return Map.ofEntries(
+        Map.entry("accounts",db.queryForMap("SELECT count(*) AS registered,count(*) FILTER(WHERE verified) AS email_verified,(SELECT count(*) FROM oneid WHERE verified) AS mobile_verified FROM accounts")),
+        Map.entry("wallet",db.queryForMap("""
             SELECT (SELECT coalesce(sum(delta),0) FROM seed_entries WHERE reason='Welcome reward') AS welcome_issued,
             (SELECT coalesce(sum(remaining),0) FROM seed_balances WHERE expires_at IS NULL OR expires_at>now()) AS outstanding,
             (SELECT coalesce(sum(seeds),0) FROM recharge_orders WHERE status='paid') AS purchased,
             (SELECT coalesce(sum(paise),0) FROM recharge_orders WHERE status='paid') AS recharge_receipts_paise,
             (SELECT coalesce(sum(paise),0) FROM recharge_orders WHERE status='refunded') AS recharge_refunds_paise,
             (SELECT coalesce(sum(paise),0) FROM booking_payments WHERE status='refunded') AS booking_refunds_paise
-            """),"bookings",db.queryForMap("""
+            """)),
+        Map.entry("bookings",db.queryForMap("""
             SELECT coalesce(sum(price),0) AS gross_value_paise,coalesce(sum(price-payout),0) AS commissions_paise,
             coalesce(sum(promotional*100),0) AS promotions_paise,coalesce(sum(payout),0) AS partner_payout_paise,
             coalesce(sum(fees),0) AS processing_paise,coalesce(sum(price-promotional*100-payout-fees),0) AS contribution_paise
             FROM date_bookings WHERE status IN ('completed','confirmed')
-            """),"features",db.queryForList("SELECT feature,seeds,count(DISTINCT reference) AS uses FROM feature_prices LEFT JOIN seed_entries ON reason=feature GROUP BY feature,seeds ORDER BY uses DESC"),
-        "campaigns",db.queryForList("""
+            """)),
+        Map.entry("features",db.queryForList("SELECT feature,seeds,count(DISTINCT reference) AS uses FROM feature_prices LEFT JOIN seed_entries ON reason=feature GROUP BY feature,seeds ORDER BY uses DESC")),
+        Map.entry("campaigns",db.queryForList("""
             SELECT c.*,count(impressed_at) AS impressions,count(clicked_at) AS clicks,count(b.id) AS bookings,
             coalesce(sum(CASE WHEN clicked_at IS NOT NULL THEN click_paise ELSE 0 END),0) AS revenue_paise
             FROM ad_campaigns c LEFT JOIN ad_events a ON a.campaign=c.id LEFT JOIN date_bookings b ON b.id=a.booking AND b.status IN ('confirmed','completed') GROUP BY c.id
-            """),"rules",db.queryForMap("SELECT * FROM discount_rules"),"listings",db.queryForList("SELECT id,title,published FROM experiences ORDER BY id"),
-        "packages",db.queryForList("SELECT * FROM recharge_packages ORDER BY paise"),"risk",db.queryForList("SELECT reason,count(*) AS count FROM risk_events GROUP BY reason"),"reviews",db.queryForList("SELECT * FROM verification_reviews WHERE status='requested'"));
+            """)),
+        Map.entry("rules",db.queryForMap("SELECT * FROM discount_rules")),
+        Map.entry("listings",db.queryForList("SELECT id,title,published FROM experiences ORDER BY id")),
+        Map.entry("packages",db.queryForList("SELECT * FROM recharge_packages ORDER BY paise")),
+        Map.entry("risk",db.queryForList("SELECT reason,count(*) AS count FROM risk_events GROUP BY reason")),
+        Map.entry("recentRisk",db.queryForList("SELECT owner,reason,created_at FROM risk_events ORDER BY created_at DESC LIMIT 20")),
+        Map.entry("reviews",db.queryForList("SELECT * FROM verification_reviews WHERE status='requested'")));
     }
     record Price(@Min(0) @Max(10000) int seeds){}
     @PostMapping("/prices/{feature}") void price(@AuthenticationPrincipal Jwt j,@PathVariable String feature,@Valid @RequestBody Price body){admin(user(j));db.update("UPDATE feature_prices SET seeds=? WHERE feature=?",body.seeds(),feature);audit(user(j),"feature_price",feature);}
@@ -60,6 +68,7 @@ class Operations {
         "bookings",db.queryForList("SELECT b.id,b.status,b.payout,s.starts_at,e.title FROM date_bookings b JOIN experience_slots s ON s.id=b.slot JOIN experiences e ON e.id=s.experience WHERE e.provider=? AND b.status IN ('confirmed','completed') ORDER BY starts_at",p),
         "slots",db.queryForList("SELECT s.id,e.title,s.starts_at FROM experience_slots s JOIN experiences e ON s.experience=e.id WHERE provider=? AND deadline>now() ORDER BY starts_at",p),
         "requests",db.queryForList("SELECT id,category,location,budget,preferred,requirements FROM reverse_requests WHERE preferred>=current_date"),
+        "groupOffers",db.queryForList("SELECT g.id,g.experience,e.title,g.threshold,g.price,g.deadline FROM group_offers g JOIN experiences e ON e.id=g.experience WHERE e.provider=? AND g.deadline>now() ORDER BY g.deadline",p),
         "settled",db.queryForObject("SELECT coalesce(sum(b.payout),0) FROM date_bookings b JOIN experience_slots s ON s.id=b.slot JOIN experiences e ON e.id=s.experience WHERE e.provider=? AND status='completed'",Long.class,p));
     }
     record Listing(@NotBlank @Size(max=100) String title,@NotBlank @Size(max=60) String category,@NotBlank @Size(max=80) String location,@NotBlank @Size(max=500) String description,@Min(10) int minutes,@Min(100) @Max(10000000) int price,@Min(0) int payout,@Min(0) int limit,boolean accessible){}
@@ -87,7 +96,9 @@ class Operations {
     record Campaign(long experience,@NotBlank @Size(max=100) String title,@NotNull Instant starts,@NotNull Instant ends,@Min(1) @Max(10) int frequency,@Min(0) @Max(100000) int clickPaise){}
     @PostMapping("/campaigns") void campaign(@AuthenticationPrincipal Jwt j,@Valid @RequestBody Campaign c){
         admin(user(j));if(!c.ends().isAfter(c.starts()))throw Seeds.conflict("End must follow start.");
-        db.update("INSERT INTO ad_campaigns(experience,title,starts_at,ends_at,frequency,click_paise) VALUES (?,?,?,?,?,?,?)",c.experience(),c.title(),java.sql.Timestamp.from(c.starts()),java.sql.Timestamp.from(c.ends()),c.frequency(),c.clickPaise());
+        if(!Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT FROM experiences WHERE id=? AND published)",Boolean.class,c.experience())))throw Seeds.conflict("Choose a published experience.");
+        db.update("INSERT INTO ad_campaigns(experience,title,starts_at,ends_at,frequency,click_paise) VALUES (?,?,?,?,?,?)",c.experience(),c.title(),java.sql.Timestamp.from(c.starts()),java.sql.Timestamp.from(c.ends()),c.frequency(),c.clickPaise());
+        db.update("DELETE FROM sponsorship_requests WHERE experience=?",c.experience());
         audit(user(j),"campaign_created",c.title());
     }
     @PostMapping("/placement") Map<String,Object> placement(@AuthenticationPrincipal Jwt j){

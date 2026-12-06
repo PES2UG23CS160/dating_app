@@ -19,7 +19,7 @@ class DateLab {
     @GetMapping List<Map<String,Object>> catalog(){
         return db.queryForList("""
             SELECT e.id,e.title,e.category,e.location,e.distance_km,e.public_venue,e.minutes,e.price,(SELECT min(coalesce(s.drop_price,e.price)) FROM experience_slots s WHERE s.experience=e.id AND s.deadline>now() AND s.release_at<=now()) AS from_price,e.description,e.listing_limit,e.accessible,e.image IS NOT NULL AS has_image,pc.reference_price,pc.source,pc.package_details,pc.verified_at,p.name AS studio,(SELECT avg(r.stars) FROM booking_reviews r JOIN date_bookings b ON b.id=r.booking
-            JOIN experience_slots s ON s.id=b.slot WHERE s.experience=e.id) AS rating
+            JOIN experience_slots s ON s.id=b.slot WHERE s.experience=e.id) AS rating,(SELECT count(*) FROM booking_reviews r JOIN date_bookings b ON b.id=r.booking JOIN experience_slots s ON s.id=b.slot WHERE s.experience=e.id) AS review_count
             FROM experiences e JOIN experience_providers p ON p.id=e.provider LEFT JOIN price_comparisons pc ON pc.experience=e.id WHERE published ORDER BY price
             """);
     }
@@ -144,7 +144,7 @@ class DateLab {
     }
     @GetMapping("/bookings") List<Map<String,Object>> history(@AuthenticationPrincipal Jwt j){
         return db.queryForList("""
-            SELECT b.id,b.payer,b.guest,b.status,b.split,b.payable,b.seeds,b.price,b.savings,b.expires_at,s.starts_at,e.title,(SELECT plan FROM date_itineraries WHERE booking=b.id) AS itinerary,
+            SELECT b.id,b.payer,b.guest,b.status,b.split,b.payable,b.seeds,b.price,b.savings,b.expires_at,s.starts_at,e.id AS experience,e.title,(SELECT plan FROM date_itineraries WHERE booking=b.id) AS itinerary,
             CASE WHEN b.status='confirmed' THEN b.redemption END AS ticket,
             EXISTS(SELECT FROM booking_payments bp JOIN wallets w ON bp.owner=w.id WHERE bp.booking=b.id AND w.owner=? AND bp.status='paid') AS paid
             FROM date_bookings b JOIN experience_slots s ON s.id=b.slot JOIN experiences e ON e.id=s.experience

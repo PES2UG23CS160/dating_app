@@ -28,8 +28,8 @@ export const THEMES:Record<ThemeId,ThemeMeta>={
   tagline:'Playlists, rainy-evening headphones & comfort songs',
   placeholder:'A song you want them to hear',
   icon:Music2,
-  accent:'#4b2942',
-  tint:'#eee3eb',
+  accent:'#8B0D1D',
+  tint:'#FFE3E6',
   prompts:[
    'Build a six-song playlist with me for a rainy Bengaluru evening.',
    'Six quiet, late-night tracks for headphones and zero small talk.'
