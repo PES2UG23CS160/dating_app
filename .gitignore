@@ -9,3 +9,5 @@ docs/verification/failure-*.png
 __pycache__/
 *.pyc
 .demo-credentials
+
+*.tsbuildinfo

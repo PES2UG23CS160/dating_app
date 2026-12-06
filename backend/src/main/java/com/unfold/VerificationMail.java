@@ -14,6 +14,7 @@ class VerificationMail {
  final JavaMailSender mail;final String origin;
  @Value("${SMTP_FROM:hello@unfold.example}") String sender;
  VerificationMail(JavaMailSender mail,@Value("${unfold.origin}")String origin){this.mail=mail;this.origin=origin;}
+ void recovery(String email,UUID token){var message=new SimpleMailMessage();message.setFrom(sender);message.setTo(email);message.setSubject("Reset your Unfold password");message.setText("Open within 15 minutes: "+origin+"/?recovery="+token);mail.send(message);}
  void send(String email,UUID token){var message=new SimpleMailMessage();message.setFrom(sender);message.setTo(email);message.setSubject("Verify your Unfold email");message.setText("Verify your email within one hour: "+origin+"/?verify="+token);mail.send(message);}
 }
 @RestController

@@ -12,3 +12,4 @@ services:
   backend:
     environment:
       ADMIN_EMAIL: unfold-moderator@example.test
+      BUSINESS_DEMO: 'true'

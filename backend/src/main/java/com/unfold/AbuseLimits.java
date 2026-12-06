@@ -10,7 +10,7 @@ class AbuseLimits extends OncePerRequestFilter {
  private final ConcurrentHashMap<String,Window> windows=new ConcurrentHashMap<>();
  private record Window(long start,int count){}
  @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)throws ServletException,IOException{
-  String path=request.getRequestURI();boolean auth=path.matches("/api/auth/(login|register|google)");boolean photo=path.equals("/api/me/photo");
+  String path=request.getRequestURI();boolean auth=path.matches("/api/auth/(login|register|google|recover|reset)");auth=auth||path.equals("/api/seeds/challenge")||path.equals("/api/seeds/verify");boolean photo=path.equals("/api/me/photo");
   if(request.getMethod().equals("POST")&&(auth||photo)){
    long now=System.currentTimeMillis();windows.entrySet().removeIf(e->now-e.getValue().start()>60000);String key=request.getRemoteAddr()+(auth?":auth":":photo");
    if(windows.size()>10000&&!windows.containsKey(key)){response.setStatus(429);return;}

@@ -24,6 +24,9 @@ services:
       DB_USER: unfold
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
+      PURCHASED_BOOKING_ENABLED: ${PURCHASED_BOOKING_ENABLED:-false}
+      BUSINESS_DEMO: ${BUSINESS_DEMO:-false}
+      ONEID_SECRET: ${ONEID_SECRET:-${JWT_SECRET}}
       APP_MODE: ${APP_MODE:-demo}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:5173}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}

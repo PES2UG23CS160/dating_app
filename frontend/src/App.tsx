@@ -1,5 +1,8 @@
 import {useEffect,useRef,useState,type CSSProperties,type FormEvent} from 'react';
 import {Flower2,ArrowUpRight,ArrowRight,RefreshCw,Search,X,Compass,Heart,Plus,UserRound,LogOut,ArrowLeft,Send,ShieldCheck,Sparkles,MapPin,Moon,ListMusic,MessageCircleHeart} from 'lucide-react';
+import {SharedActivity} from './Conversation';
+import {Business} from './Business';
+import {Wallet,Marketplace,balance} from './Commerce';
 import {api} from './api';
 import {ProfileEditor} from './ProfileEditor';
 import {AccountControls,Admin,SafetyActions} from './Pilot';
@@ -22,7 +25,9 @@ export default function App(){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
- const [tab,setTab]=useState('discover');
+ const [businessDemo,setBusinessDemo]=useState(false);
+ const [wallet,setWallet]=useState<Row>({});
+ const [tab,setTab]=useState(new URLSearchParams(location.search).has('deal')?'datelab':'discover');
  const [auth,setAuth]=useState('');
  const [cards,setCards]=useState<Row[]>([]);
  const [mine,setMine]=useState<Row>({invitations:[],replies:[]});
@@ -41,10 +46,11 @@ export default function App(){
  const [searchResults,setSearchResults]=useState<Row[]|null>(null);
  const [searching,setSearching]=useState(false);
 
- async function account(){const m=await api('/me');setMe(m);return m;}
+ async function account(){const m=await api('/me');m.role=(await api('/business/role')).role;setMe(m);return m;}
  async function refresh(){
   const m=await account();
-  const [own,shared]=await Promise.all([api('/lists/mine'),api('/lists')]);
+  if(['partner','demo_admin'].includes(m.role))return;
+  const [own,shared,w]=await Promise.all([api('/lists/mine'),api('/lists'),api('/seeds')]);setWallet(w);
   setMine(own);setMatches(shared.lists);
   if(m.profile.name&&m.account.verified&&m.consented&&!m.account.paused)setCards(await api('/lists/discover'));
   else setCards([]);
@@ -53,11 +59,11 @@ export default function App(){
 
  useEffect(()=>{void (async()=>{
   try{
-   setMode((await api('/config')).mode);
+   const config=await api('/config');setMode(config.mode);setBusinessDemo(config.businessDemo);
    const token=new URLSearchParams(location.search).get('verify');
    if(token){await api('/auth/verify','POST',{token});history.replaceState({},'',location.pathname);setNotice('Email verified. You can now discover invitations.');}
    await refresh();
-  }catch{}finally{setLoading(false);}
+  }catch{}finally{if(new URLSearchParams(location.search).has('recovery'))setAuth('reset');setLoading(false);}
  })();},[]);
 
  async function open(s:Row){
@@ -80,7 +86,7 @@ export default function App(){
  },[selected?.id,me?.id]);
 
  useEffect(()=>{
-  if(!me||selected)return;
+  if(!me||selected||['partner','demo_admin'].includes(me.role))return;
   const timer=setInterval(()=>{api('/lists').then(shared=>setMatches(shared.lists)).catch(()=>{});},10000);
   return()=>clearInterval(timer);
  },[me?.id,selected?.id]);
@@ -89,7 +95,7 @@ export default function App(){
   e.preventDefault();
   const f=new FormData(e.currentTarget);
   const form=e.currentTarget;
-  await run(async()=>{await api(path,'POST',{item:f.get('item'),note:f.get('note')||'',clientId:crypto.randomUUID()});form.reset();await done();});
+  await run(async()=>{await api(path,'POST',{item:f.get('item'),note:f.get('note')||'',clientId:crypto.randomUUID(),acceptedSeeds:path.endsWith('/accept')?wallet.prices?.shared_list:undefined});form.reset();await done();});
  }
 
  function entryForm(label:string,path:string,done:()=>Promise<void>,itemTheme:string=theme){
@@ -97,7 +103,7 @@ export default function App(){
   return <form className="entry-form" onSubmit={e=>void entry(e,path,done)}>
    <label>{t.inputLabel}<input name="item" required maxLength={160} placeholder={t.placeholder}/></label>
    <label>A little note <span>(optional)</span><textarea name="note" rows={2} maxLength={500} placeholder="Why this one?"/></label>
-   <button className="primary" disabled={busy}>{busy?'Saving…':label}<ArrowUpRight size={17}/></button>
+   <button className="primary" disabled={busy}>{busy?'Saving…':label+(wallet.simulated&&path.endsWith('/accept')?' · '+wallet.prices?.shared_list+' Seeds':'')}<ArrowUpRight size={17}/></button>
   </form>;
  }
 
@@ -134,6 +140,7 @@ export default function App(){
   }
  }
 
+ if(me&&['partner','demo_admin'].includes(me.role))return <Business role={me.role} logout={()=>void run(async()=>{await api('/auth/logout','POST');setMe(null);setWallet({});setAuth('');})}/>;
  const p=me?.profile;
  const filteredCards=discoverFilter==='all'?cards:cards.filter(c=>c.theme===discoverFilter);
  const active=filteredCards[0];
@@ -150,6 +157,7 @@ export default function App(){
      ['discover','Discover',Compass,cards.length>0],
      ['mine','My invitations',Plus,pendingRepliesCount>0],
      ['matches','Our lists',Heart,unreadTotal],
+     ...(wallet.simulated?[['datelab','DateLab',Sparkles,false]]:[]),
      ['profile','Profile',UserRound,false]
     ].map(([key,label,Icon,indicator]:any)=><button key={key} className={tab===key&&!selected?'chosen':''} onClick={()=>{setTab(key);setSelected(null);setRespond(null);setAccept(null);void run(refresh);}}>
      <Icon size={16}/><span>{label}</span>{typeof indicator==='number'?(indicator>0&&<span className="nav-badge" aria-hidden="true">{indicator>9?'9+':indicator}</span>):(indicator&&<span className="nav-dot" aria-hidden="true"/>)}
@@ -160,6 +168,7 @@ export default function App(){
    <div className="u-header-right">
     <span className="u-location">Bengaluru · 18+</span>
     {me?<>
+     {wallet.simulated&&<button className="quiet wallet-link" onClick={()=>{setTab('wallet');setSelected(null);void run(refresh);}}><span key={balance(wallet)} className="seed-count">{balance(wallet)} Seeds</span></button>}
      {p?.name&&<span className="u-avatar" title={p.name}>{p.name.slice(0,1)}</span>}
      <button className="quiet signout-btn" aria-label="Sign out" onClick={()=>void run(async()=>{await api('/auth/logout','POST',{});setMe(null);setSelected(null);setAuth('');})}><LogOut size={18}/></button>
     </>:<button className="quiet login-btn" onClick={()=>setAuth('login')}>Log in <ArrowUpRight size={16}/></button>}
@@ -171,7 +180,8 @@ export default function App(){
     ['discover','Discover',Compass,cards.length>0],
     ['mine','My invitations',Plus,pendingRepliesCount>0],
     ['matches','Our lists',Heart,unreadTotal],
-    ['profile','Profile',UserRound,false]
+    ...(wallet.simulated?[['datelab','DateLab',Sparkles,false]]:[]),
+     ['profile','Profile',UserRound,false]
    ].map(([key,label,Icon,indicator]:any)=><button key={key} className={tab===key&&!selected?'chosen':''} onClick={()=>{setTab(key);setSelected(null);setRespond(null);setAccept(null);void run(refresh);}}>
     <Icon size={18}/><span>{label}</span>{typeof indicator==='number'?(indicator>0&&<span className="nav-badge" aria-hidden="true">{indicator>9?'9+':indicator}</span>):(indicator&&<span className="nav-dot" aria-hidden="true"/>)}
    </button>)}
@@ -179,19 +189,21 @@ export default function App(){
   </nav>}
 
   <main className="u-main">
-   {error&&<div className="u-alert" role="alert">{error}<button onClick={()=>setError('')}>Dismiss</button></div>}
+   {error&&<div className="u-alert" role="alert">{error}{error.includes('eligible Seeds')&&<button onClick={()=>{setTab('wallet');setSelected(null);setError('');void run(refresh);}}>View balance &amp; recharge</button>}<button onClick={()=>setError('')}>Dismiss</button></div>}
    {notice&&<p className="u-notice" role="status">{notice}</p>}
 
    {loading?<div className="u-empty paper" role="status"><Flower2 className="spin"/><h2>Opening a new chapter…</h2></div>:!me?<>
     {auth?<section className="u-auth paper">
      <button className="quiet" onClick={()=>setAuth('')}><ArrowLeft size={16}/>Back</button>
      <p className="eyebrow">A MEANINGFUL BEGINNING</p>
-     <h1>{auth==='login'?'Welcome back.':'A little about you.'}</h1>
-     <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(async()=>{await api('/auth/'+auth,'POST',{email:f.get('email'),password:f.get('password')});if(auth==='register')setNotice('Check your email to verify your address. Local evaluator mail is at localhost:8025.');await refresh();setTab('profile');});}}>
-      <label>Email<input name="email" required type="email" autoComplete="email"/></label>
-      <label>Password<input name="password" required type="password" minLength={10} maxLength={72} autoComplete={auth==='login'?'current-password':'new-password'}/></label>
-      <button className="primary full" disabled={busy}>{auth==='login'?'Log in':'Create account'}</button>
+     <h1>{auth==='recover'?'Recover your account':auth==='reset'?'Choose a new password':auth==='login'?'Welcome back.':'A little about you.'}</h1>
+     <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(async()=>{await api('/auth/'+auth,'POST',{email:f.get('email'),password:f.get('password'),referral:new URLSearchParams(location.search).get('ref'),token:new URLSearchParams(location.search).get('recovery'),campaign:new URLSearchParams(location.search).get('utm_campaign'),birthDate:f.get('birthDate')});if(auth==='recover'||auth==='reset'){setNotice(auth==='recover'?'If eligible, your address will receive a reset link.':'Password updated. Sign in again.');history.replaceState({},'',location.pathname);setAuth('login');return;}if(auth==='register')setNotice('Check your email to verify your address. Local evaluator mail is at localhost:8025.');await refresh();setTab('profile');});}}>
+      {auth==='register'&&<label>Date of birth<input required type="date" name="birthDate"/></label>}
+      {auth!=='reset'&&<label>Email<input name="email" required type="email" autoComplete="email"/></label>}
+      {auth!=='recover'&&<label>Password<input name="password" required type="password" minLength={10} maxLength={72} autoComplete={auth==='login'?'current-password':'new-password'}/></label>}
+      <button className="primary full" disabled={busy}>{auth==='recover'?'Send reset link':auth==='reset'?'Save password':auth==='login'?'Log in':'Create account'}</button>
      </form>
+     {auth==='login'&&<button className="quiet" onClick={()=>setAuth('recover')}>Forgot password?</button>}
      <button className="quiet" onClick={()=>setAuth(auth==='login'?'register':'login')}>{auth==='login'?'New here? Join Unfold':'Already joined? Log in'}</button>
     </section>:<section className="u-hero">
      <div className="hero-copy">
@@ -204,6 +216,7 @@ export default function App(){
       <div className="hero-cta-row">
        <button className="primary" onClick={()=>setAuth('register')}>Make a beginning <ArrowUpRight size={18}/></button>
       </div>
+      {mode==='demo'&&<p>Start with 500 complimentary Seeds after eligible email, adult-profile and demo mobile verification. One welcome reward per eligible identity.</p>}
       <p className="fine"><ShieldCheck size={14}/> Built for introverts &amp; intentional adults 18+.</p>
      </div>
 
@@ -235,6 +248,8 @@ export default function App(){
      <div className="demo-actions">
       <button className="secondary demo-pill" disabled={busy} onClick={()=>void run(async()=>{await api('/auth/demo/Ananya','POST',{});await refresh();})}><span className="demo-dot" aria-hidden="true">A</span>Try as Ananya</button>
       <button className="secondary demo-pill" disabled={busy} onClick={()=>void run(async()=>{await api('/auth/demo/Dev','POST',{});await refresh();})}><span className="demo-dot dev" aria-hidden="true">D</span>Try as Dev</button>
+      <details><summary>DateLab demo accounts</summary>{['Ira','Nikhil','Fern'].map(name=><button key={name} className="secondary" onClick={()=>void run(async()=>{await api('/auth/demo/dates/'+name,'POST');await refresh();setTab('datelab');})}>{name} · {name==='Ira'?'connected, partly spent':name==='Nikhil'?'connected, empty wallet':'fresh wallet'}</button>)}</details>
+      {businessDemo&&['partner','demo_admin'].map(role=><button key={role} className="secondary" onClick={()=>void run(async()=>{await api('/auth/demo/business/'+role,'POST');await refresh();})}>{role==='partner'?'Demo partner studio':'Demo monetization desk'}</button>)}
      </div>
     </section>}
 
@@ -250,7 +265,7 @@ export default function App(){
      </div>)}
     </div>
    </>:<>
-    {me.account.demo_pool&&<div className="demo-note">FICTIONAL DEMO POOL <span>You’re {p.name}. Use another browser session for {p.name==='Ananya'?'Dev':'Ananya'}.</span><button disabled={busy} onClick={()=>{if(confirm('Reset only the fictional demo invitations, matches and blocks?'))void run(async()=>{await api('/demo/reset','POST',{});setSelected(null);setRespond(null);setAccept(null);await refresh();setNotice('Demo reset. Ananya can post a fresh invitation.');});}}>Reset demo</button></div>}
+    {me.account.demo_pool&&['Ananya','Dev'].includes(p.name)&&<div className="demo-note">FICTIONAL DEMO POOL <span>You’re {p.name}. Use another browser session for {p.name==='Ananya'?'Dev':'Ananya'}.</span><button disabled={busy} onClick={()=>{if(confirm('Reset only the fictional demo invitations, matches and blocks?'))void run(async()=>{await api('/demo/reset','POST',{});setSelected(null);setRespond(null);setAccept(null);await refresh();setNotice('Demo reset. Ananya can post a fresh invitation.');});}}>Reset demo</button></div>}
     {!me.account.verified&&<div className="u-notice">Verify your email before discovering or connecting. For local testing, open <a href="http://localhost:8025" target="_blank" rel="noreferrer">the email inbox</a>.</div>}
 
     {!me.consented?<section className="paper u-auth">
@@ -268,9 +283,10 @@ export default function App(){
       <h2>Your pace. Your choice.</h2>
       <p>Low social battery? Pausing hides you from discovery and stops new replies and matches, while keeping your existing chats open.</p>
       <button className="secondary" onClick={()=>void run(async()=>{await api('/lists/pause','POST',{paused:!me.account.paused});await refresh();})}>{me.account.paused?'Resume discovery':'Pause discovery'}</button>
+      {wallet.simulated&&<button onClick={()=>setTab('wallet')}>Open Seed wallet</button>}
       <AccountControls onDeleted={()=>setMe(null)}/>
      </section>
-    </>:selected?(()=>{
+    </>:tab==='wallet'?<Wallet wallet={wallet} run={run} refresh={refresh} busy={busy}/>:tab==='datelab'?<Marketplace wallet={wallet} user={me.id} matches={matches} run={run} refresh={refresh} busy={busy}/>:selected?(()=>{
      const t=space?getTheme(space.theme):getTheme(selected.theme);
      const ThemeIcon=t.icon;
      return <>
@@ -314,17 +330,20 @@ export default function App(){
            <p>{m.body}</p>
           </div>)}
          </div>
-         <form className="chat-composer" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const body=new FormData(form).get('message');void run(async()=>{await api('/conversations/'+selected.conversation+'/messages','POST',{body,clientId:crypto.randomUUID()});form.reset();await open(selected);});}}>
+         <button onClick={()=>void run(async()=>{await api('/conversations/'+selected.conversation+'/sharing','POST',{enabled:!space.consented});await open(selected);})}>{space.consented?'Withdraw contact-sharing consent':'Allow mutual contact sharing'}</button>
+         {space.sharing&&<p>You both allow contact sharing.</p>}
+         {!space.unlocked?<button className="primary" disabled={busy} onClick={()=>void run(async()=>{await api('/conversations/'+selected.conversation+'/unlock?acceptedSeeds='+wallet.prices.conversation,'POST');await open(selected);await refresh();})}>Unlock chat for both · {wallet.prices?.conversation} Seeds</button>:<form className="chat-composer" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const body=new FormData(form).get('message');void run(async()=>{await api('/conversations/'+selected.conversation+'/messages','POST',{body,clientId:crypto.randomUUID()});form.reset();await open(selected);});}}>
           <label>Message<textarea name="message" rows={2} maxLength={2000} required placeholder="Something on your mind?"/></label>
           <button className="primary full" disabled={busy}>Send message <Send size={16}/></button>
-         </form>
+         </form>}
+         <details><summary>Optional shared question cards</summary><SharedActivity conversation={selected.conversation} me={me.id} person={{name:selected.person.name}} cost={wallet.simulated?wallet.prices?.activity:undefined} onCharged={refresh}/></details>
          <SafetyActions target={selected.other} onDone={()=>{setSelected(null);void run(refresh);}} messageId={messages.filter(m=>m.sender!==me.id).at(-1)?.id}/>
         </aside>
        </div>
       </>:<p role="status">Opening your shared list…</p>}
      </>;
-    })():tab==='admin'?<Admin/>:tab==='matches'?<>
-     <div className="section-title"><p className="eyebrow">THE THINGS WE MAKE TOGETHER</p><h1>Your shared <em>beginnings.</em></h1><p>Chat is open from the first two items. There’s no rush to finish six.</p></div>
+    })():tab==='admin'?<><Admin/><Business role="admin"/></>:tab==='matches'?<>
+     <div className="section-title"><p className="eyebrow">THE THINGS WE MAKE TOGETHER</p><h1>Your shared <em>beginnings.</em></h1><p>Either person can unlock chat for both. There’s no rush to finish six.</p></div>
      {matches.length===0?<Empty title="A little space for someone new." text="When you add item two to a reply, your private list will appear here." action={()=>setTab('discover')} label="Discover invitations"/>:<div className="match-grid-cards">
       {matches.map(s=>{
        const t=getTheme(s.theme);const ThemeIcon=t.icon;
@@ -352,7 +371,7 @@ export default function App(){
        <h2>Build a list of six with me.</h2>
        <span className="muted">One open invitation at a time</span>
       </div>
-      <form onSubmit={e=>{e.preventDefault();void run(async()=>{await api('/lists/invitations','POST',{theme,description});await refresh();});}}>
+      <form onSubmit={e=>{e.preventDefault();void run(async()=>{await api('/lists/invitations','POST',{theme,description,clientId:crypto.randomUUID(),acceptedSeeds:wallet.prices?.invitation});await refresh();});}}>
        <div className="theme-picker" role="group" aria-label="What are we collecting?">
         {THEME_LIST.map(t=>{
          const Icon=t.icon;
@@ -373,7 +392,7 @@ export default function App(){
          {getTheme(theme).prompts.map(prompt=><button type="button" key={prompt} className={'starter-chip '+(description===prompt?'active':'')} onClick={()=>setDescription(prompt)}>{prompt}</button>)}
         </div>
        </div>
-       <button className="primary" disabled={busy}>Post invitation <ArrowUpRight size={17}/></button>
+       <button className="primary" disabled={busy}>Post invitation {wallet.simulated&&'· '+wallet.prices?.invitation+' Seeds'} <ArrowUpRight size={17}/></button>
       </form>
      </section>}
      {mine.invitations.map((i:Row)=>{
@@ -418,6 +437,7 @@ export default function App(){
       <button className="secondary refresh-pill" disabled={busy} onClick={()=>void run(refresh)}><RefreshCw size={14}/> Refresh invitations</button>
      </div>
 
+     {wallet.simulated&&<details className="paper"><summary>Advanced discovery filters</summary>{!wallet.advanced?<button disabled={busy} onClick={()=>void run(async()=>{await api('/lists/advanced?acceptedSeeds='+wallet.prices.advanced_discovery,'POST');await refresh();})}>Unlock age and theme filters · {wallet.prices?.advanced_discovery} Seeds once</button>:<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(async()=>{setCards(await api('/lists/advanced?'+new URLSearchParams({minAge:String(f.get('min')),maxAge:String(f.get('max')),theme:String(f.get('theme'))})));setDiscoverFilter('all');});}}><label>Minimum age<input name="min" type="number" min={18} max={100} defaultValue={18}/></label><label>Maximum age<input name="max" type="number" min={18} max={100} defaultValue={100}/></label><label>Theme<select name="theme"><option value="">All themes</option>{THEME_LIST.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label><button disabled={busy}>Apply filters</button><button type="button" onClick={()=>void run(refresh)}>Clear filters</button></form>}</details>}
      <div className="search-bar-wrap">
       <label className="search-box" aria-label="Search people by username or name">
        <Search size={16}/>

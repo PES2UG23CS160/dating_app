@@ -29,11 +29,16 @@ class SecurityConfig {
   return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));};
   decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer("unfold"),session));return decoder;
  }
- @Bean SecurityFilterChain security(HttpSecurity http,@Value("${unfold.secure-cookie}") boolean secure) throws Exception {
+ @Bean SecurityFilterChain security(HttpSecurity http,JdbcTemplate db,@Value("${unfold.secure-cookie}") boolean secure) throws Exception {
   var csrf=new CookieCsrfTokenRepository();csrf.setCookieCustomizer(c->c.httpOnly(true).secure(secure).sameSite("Lax").path("/"));
-  return http.csrf(c->c.csrfTokenRepository(csrf).csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
+  return http.csrf(c->c.ignoringRequestMatchers("/api/seeds/events").csrfTokenRepository(csrf).csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
    .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-   .authorizeHttpRequests(a->a.requestMatchers("/api/auth/**","/api/health","/api/config","/api/csrf","/error").permitAll().requestMatchers("/api/**","/ws").authenticated().anyRequest().permitAll())
+   .authorizeHttpRequests(a->a.requestMatchers("/api/seeds/events","/api/auth/**","/api/health","/api/config","/api/csrf","/error").permitAll().requestMatchers("/api/business/**","/api/planning/requests/*/bid","/api/planning/groups","/api/me","/api/datelab/*/image").authenticated()
+    .requestMatchers("/api/**","/ws").access((supplier,context)->{
+     var authentication=supplier.get();boolean permitted=authentication.getPrincipal() instanceof Jwt jwt &&
+      !db.queryForObject("SELECT EXISTS(SELECT FROM commercial_roles WHERE owner=?)",Boolean.class,Long.parseLong(jwt.getSubject()));
+     return new org.springframework.security.authorization.AuthorizationDecision(permitted);
+    }).anyRequest().permitAll())
    .oauth2ResourceServer(o->o.bearerTokenResolver(request->{
     String path=request.getRequestURI();
     if(path.equals("/api/csrf")||path.equals("/api/health")||path.equals("/api/config")||path.equals("/api/auth/login")||path.equals("/api/auth/register")||path.equals("/api/auth/verify")||path.equals("/api/auth/google")||path.startsWith("/api/auth/demo/"))return null;

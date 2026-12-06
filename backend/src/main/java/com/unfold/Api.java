@@ -42,6 +42,7 @@ class Api {
     @PutMapping("/me/profile") @Transactional Map<String,Object> save(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody Profile p) {
         db.queryForList("SELECT id FROM accounts WHERE id=? FOR UPDATE",id(jwt));
         connections.consent(id(jwt));
+        ContactGuard.check(p.bio(),p.prompt(),p.interests());
         if(auth.pilot()&&!p.city().strip().equalsIgnoreCase("Bengaluru"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"This pilot is for Bengaluru residents");
         if (Period.between(p.birthDate(),LocalDate.now()).getYears() < 18 || Period.between(p.birthDate(),LocalDate.now()).getYears() > 100)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unfold is for adults aged 18–100");
