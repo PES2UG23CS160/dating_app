@@ -13,8 +13,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController @RequestMapping("/api/business") @Transactional
 class BusinessManagement {
-    final JdbcTemplate db;final Operations ops;
-    BusinessManagement(JdbcTemplate db,Operations ops){this.db=db;this.ops=ops;}
+    final JdbcTemplate db;final Operations ops;final DateLab dates;
+    BusinessManagement(JdbcTemplate db,Operations ops,DateLab dates){this.db=db;this.ops=ops;this.dates=dates;}
     @GetMapping("/commercial-metrics") Map<String,Object> metrics(@AuthenticationPrincipal Jwt j){
         ops.admin(ops.user(j));
         return Map.of("providers",db.queryForList("SELECT p.id,p.name,coalesce(f.budget,0) AS budget,coalesce(f.per_visit,0) AS per_visit,coalesce(f.issued,0) AS issued FROM experience_providers p LEFT JOIN partner_reward_pools f ON f.provider=p.id"),"sources",db.queryForList("SELECT campaign,count(*) AS signups,count(o.owner) FILTER(WHERE o.verified) AS verified,count(*) FILTER(WHERE EXISTS(SELECT FROM date_bookings b WHERE b.payer=a.owner AND status IN ('confirmed','completed'))) AS converted FROM acquisition_sources a LEFT JOIN oneid o ON o.owner=a.owner GROUP BY campaign"),
@@ -54,9 +54,16 @@ class BusinessManagement {
     @PostMapping("/listings/{id}/sponsor") void sponsor(@AuthenticationPrincipal Jwt j,@PathVariable long id){
         db.update("INSERT INTO sponsorship_requests SELECT provider,id FROM experiences WHERE id=? AND provider=? ON CONFLICT DO NOTHING",id,ops.partner(ops.user(j)));
     }
+    @PostMapping("/groups/{id}/cancel") void cancelGroup(@AuthenticationPrincipal Jwt j,@PathVariable long id){
+        long provider=ops.partner(ops.user(j));
+        var group=db.queryForMap("SELECT g.state FROM group_offers g JOIN experiences e ON e.id=g.experience WHERE g.id=? AND e.provider=? FOR UPDATE OF g",id,provider);
+        if(List.of("cancelled","expired").contains(group.get("state")))return;
+        if(db.queryForObject("SELECT EXISTS(SELECT FROM date_bookings b JOIN experience_slots s ON s.id=b.slot WHERE group_offer=? AND b.status IN ('completed','confirmed') AND s.starts_at<=now())",Boolean.class,id))throw Seeds.conflict("A visit has started. Manage remaining bookings individually.");
+        dates.reverseGroup(id,"cancelled");ops.audit(ops.user(j),"cancel_group",Long.toString(id));
+    }
     @PostMapping("/bookings/{id}/cancel") void cancel(@AuthenticationPrincipal Jwt j,@PathVariable UUID id){
         db.queryForMap("SELECT b.id FROM date_bookings b JOIN experience_slots s ON s.id=b.slot JOIN experiences e ON e.id=s.experience WHERE b.id=? AND e.provider=? AND b.status='confirmed' FOR UPDATE OF b",id,ops.partner(ops.user(j)));
-        ops.dates.reverse(id,"cancelled");ops.audit(ops.user(j),"provider_cancel",id.toString());
+        dates.reverse(id,"cancelled");ops.audit(ops.user(j),"provider_cancel",id.toString());
     }
     @PostMapping("/listings/{id}/image") void image(@AuthenticationPrincipal Jwt j,@PathVariable long id,@RequestParam MultipartFile file) throws java.io.IOException {
         long provider=ops.partner(ops.user(j));db.queryForMap("SELECT id FROM experiences WHERE provider=? AND id=?",provider,id);

@@ -47,6 +47,7 @@ Balances reflect later activity. Signing in again or resetting the original two-
 | V12 | Short-lived registration signals and additional preference constraints. |
 | V13 | Scheduled inventory releases, optional mock liveness consent and verified simulated payment events. |
 | V14 | Budgeted, provider-specific simulated partner rewards on completed visits. |
+| V15 | Paid group thresholds, reserved group inventory, one active booking per pair and offer, and group-wide refunds. |
 
 Flyway runs these after V1–V6 at startup. Preserve applied migration files and existing volumes. For staging or deployment, back up and rehearse the upgrade on a copy. The root Dockerfile serves React and Spring together. See deployment instructions in the main README for HTTPS, SMTP and PostgreSQL configuration.
 
@@ -68,7 +69,9 @@ Contact checks run in the write transaction. The user can edit rejected text. Mu
 
 ## Delivery boundaries
 
-Group Unlock counts two-person commitments and makes the negotiated price eligible at checkout when the pair threshold is reached. Commitments do not collect deposits. Reverse Booking collects requirements and compares provider offers for specific slots. The requester can propose the offered slot after both people have selected the experience. Checkout uses the lowest eligible exclusive, Drop, group or provider-offer price above the provider payout. Each booking settles individually. Bulk deposit collection and group-wide cancellation remain future capabilities. Available fixture inventory spans 34 days after migration, with scheduled weekly Drop releases. Providers can publish later slots.
+Both participants select a Group Unlock offer and choose a slot starting after the group deadline. Checkout presents the conditional price, paid-pair minimum, deadline and refund terms. Each fully funded booking holds one inventory place and counts once. A partial split payment follows the usual reservation timeout. All held tickets confirm atomically when the minimum is reached. The price is then guaranteed for confirmed pairs. A pair may cancel before the visit, and the provider may cancel the entire offer before any visit starts. Missing the minimum triggers automatic refunds for the whole group, including restoration to the original Seed lots. Existing bookings from before V15 retain their original booking state.
+
+Reverse Booking collects requirements and compares provider offers for specific slots. The requester can propose the offered slot after both people select the experience. Checkout uses the lowest eligible exclusive, Drop, group or provider price. Available fixture inventory spans 34 days after migration, with scheduled weekly Drop releases. Providers can publish later slots.
 
 Commercial integrations remain simulated. Production work includes live mobile/liveness and payment providers, purchase and refund reconciliation, partner funding and settlement disbursement, fraud operations, ad-network contracts, partner inventory feeds, verification of commercial comparisons and jurisdiction-specific retention and payment review. Production mode keeps the existing dating flow free until these integrations are ready.
 

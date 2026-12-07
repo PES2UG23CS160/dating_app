@@ -13,8 +13,8 @@ import org.springframework.http.HttpStatus;
 
 @RestController @RequestMapping("/api/business") @Transactional
 class Operations {
-    final JdbcTemplate db;final Auth auth;final Seeds seeds;final DateLab dates;
-    Operations(JdbcTemplate db,Auth auth,Seeds seeds,DateLab dates){this.db=db;this.auth=auth;this.seeds=seeds;this.dates=dates;}
+    final JdbcTemplate db;final Auth auth;final Seeds seeds;
+    Operations(JdbcTemplate db,Auth auth,Seeds seeds){this.db=db;this.auth=auth;this.seeds=seeds;}
     long user(Jwt j){return Long.parseLong(j.getSubject());}
     String role(long u){
         if(auth.admin(u))return "admin";
@@ -68,7 +68,7 @@ class Operations {
         "bookings",db.queryForList("SELECT b.id,b.status,b.payout,s.starts_at,e.title FROM date_bookings b JOIN experience_slots s ON s.id=b.slot JOIN experiences e ON e.id=s.experience WHERE e.provider=? AND b.status IN ('confirmed','completed') ORDER BY starts_at",p),
         "slots",db.queryForList("SELECT s.id,e.title,s.starts_at FROM experience_slots s JOIN experiences e ON s.experience=e.id WHERE provider=? AND deadline>now() ORDER BY starts_at",p),
         "requests",db.queryForList("SELECT id,category,location,budget,preferred,requirements FROM reverse_requests WHERE preferred>=current_date"),
-        "groupOffers",db.queryForList("SELECT g.id,g.experience,e.title,g.threshold,g.price,g.deadline FROM group_offers g JOIN experiences e ON e.id=g.experience WHERE e.provider=? AND g.deadline>now() ORDER BY g.deadline",p),
+        "groupOffers",db.queryForList("SELECT g.id,g.experience,e.title,g.threshold,g.price,g.deadline,g.pairs,g.state FROM group_progress g JOIN experiences e ON e.id=g.experience WHERE e.provider=? AND g.state IN ('collecting','unlocked') ORDER BY g.deadline",p),
         "settled",db.queryForObject("SELECT coalesce(sum(b.payout),0) FROM date_bookings b JOIN experience_slots s ON s.id=b.slot JOIN experiences e ON e.id=s.experience WHERE e.provider=? AND status='completed'",Long.class,p));
     }
     record Listing(@NotBlank @Size(max=100) String title,@NotBlank @Size(max=60) String category,@NotBlank @Size(max=80) String location,@NotBlank @Size(max=500) String description,@Min(10) int minutes,@Min(100) @Max(10000000) int price,@Min(0) int payout,@Min(0) int limit,boolean accessible){}

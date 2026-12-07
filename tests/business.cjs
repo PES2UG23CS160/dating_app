@@ -62,6 +62,31 @@ module.exports=async function business({api,denied,browser,base,pass,author,peer
   for(const [ctx,c] of [[ira,pair],[nikhil,pair],[author.ctx,conversation],[peer.ctx,conversation]])await api(ctx,'/planning/groups/'+group.id+'/'+c,'POST');
   const quotePath='/datelab/quote/'+regular.id+'?conversation='+conversation;
   assert.equal((await api(author.ctx,quotePath)).price,regular.price-100);
+  async function groupBooking(ctx,guest,c,gid,price){
+   const id=await api(ctx,'/datelab/proposals','POST',{conversation:c,slot:regular.id,groupId:gid,quotedPrice:price,seeds:1,split:false});
+   const path='/datelab/bookings/'+id;
+   await api(guest,path+'/confirm','POST');await api(ctx,path+'/pay','POST');await api(ctx,path+'/pay','POST');return id;
+  }
+  const balance=async ctx=>Object.values((await api(ctx,'/seeds')).balances).reduce((a,b)=>a+b,0);
+  const before=await balance(ira);
+  const first=await groupBooking(ira,nikhil,pair,group.id,regular.price-100);
+  const mineBooking=async(ctx,id)=>(await api(ctx,'/datelab/bookings')).find(b=>b.id===id);
+  assert.equal((await mineBooking(ira,first)).status,'group_pending');assert.equal((await mineBooking(ira,first)).ticket,null);
+  assert.equal((await api(ira,'/planning/groups')).find(g=>g.id===group.id).pairs,1);
+  const second=await groupBooking(author.ctx,peer.ctx,conversation,group.id,regular.price-100);
+  assert.ok((await mineBooking(ira,first)).ticket);assert.ok((await mineBooking(author.ctx,second)).ticket);
+  await api(partner,'/business/groups/'+group.id+'/cancel','POST');await api(partner,'/business/groups/'+group.id+'/cancel','POST');
+  assert.equal((await mineBooking(ira,first)).paid,false);assert.equal((await mineBooking(author.ctx,second)).status,'cancelled');assert.equal(await balance(ira),before);
+  pass('Fully paid pairs unlock tickets atomically; cancelling the group reverses payments and Seeds');
+  const expiryPrice=regular.price-150;
+  await api(partner,'/planning/groups','POST',{experience:mine.id,threshold:3,price:expiryPrice,deadline:new Date(Date.now()+16000).toISOString()});
+  const expiring=(await api(ira,'/planning/groups')).filter(g=>g.price===expiryPrice).sort((a,b)=>b.id-a.id)[0];
+  for(const ctx of [ira,nikhil])await api(ctx,'/planning/groups/'+expiring.id+'/'+pair,'POST');
+  const held=await groupBooking(ira,nikhil,pair,expiring.id,expiryPrice);
+  assert.equal((await mineBooking(ira,held)).status,'group_pending');
+  for(let n=0;n<32&&(await mineBooking(ira,held)).status==='group_pending';n++)await new Promise(r=>setTimeout(r,1500));
+  const expired=await mineBooking(ira,held);assert.equal(expired.status,'expired');assert.equal(expired.paid,false);assert.equal(await balance(ira),before);
+  pass('Group deadline automatically releases held inventory, refunds payment and restores the original credit lot');
   const preferred=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(regular.starts_at));
   await api(author.ctx,'/planning/requests','POST',{category:'Pottery',location:'Bengaluru',budget:regular.price,preferred,requirements:'Two seats'});
   const request=(await api(author.ctx,'/planning/requests'))[0];

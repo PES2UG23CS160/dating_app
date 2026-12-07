@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-06T15:28:56.648Z",
+  "at": "2026-12-07T04:01:45.410Z",
   "passed": [
     "Two independent Chromium sessions: post → reply → two attributed entries → third track → chat → refresh → unmatch closes list and chat; mobile and desktop overflow checks",
     "Normal sign-up delivers email to Mailpit; unverified access denied; email verification and explicit dating consent work",
@@ -15,6 +15,8 @@
     "Partner and commercial administrator UI, private-data restrictions, catalogue details, wallet and insufficient balance",
     "Two connected pairs race for the last slot. Expiration reverses the first split payment",
     "Full payment, ticket fulfillment, single partner-funded reward, campaign management and completed-visit review",
+    "Fully paid pairs unlock tickets atomically; cancelling the group reverses payments and Seeds",
+    "Group deadline automatically releases held inventory, refunds payment and restores the original credit lot",
     "Group threshold unlocks a quote, private provider bid wins on price and settles through mutual checkout",
     "Private list and chat reject unrelated account; alternating turns, entry retries, six-item limit and continued chat verified",
     "Unread messages persist until opened and only a participant can mark them read",

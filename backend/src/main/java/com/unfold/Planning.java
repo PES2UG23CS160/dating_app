@@ -60,20 +60,14 @@ class Planning {
     }
     @GetMapping("/groups") List<Map<String,Object>> groups(@AuthenticationPrincipal Jwt j,@RequestParam(required=false) Long conversation){
         long u=ops.user(j);
-        if(conversation==null){
-            return db.queryForList("""
-            SELECT g.*,e.title,(SELECT count(*) FROM (SELECT conversation FROM group_commitments c JOIN conversations v ON v.id=c.conversation WHERE c.offer=g.id AND NOT v.closed GROUP BY conversation HAVING count(*)=2) pairs) AS pairs
-            FROM group_offers g JOIN experiences e ON e.id=g.experience WHERE e.published AND deadline>now() ORDER BY deadline
-            """);
-        }
-        guard.conversation(conversation,u);
+        if(conversation!=null)guard.conversation(conversation,u);
         return db.queryForList("""
-        SELECT g.*,e.title,(SELECT count(*) FROM (SELECT conversation FROM group_commitments c JOIN conversations v ON v.id=c.conversation WHERE c.offer=g.id AND NOT v.closed GROUP BY conversation HAVING count(*)=2) pairs) AS pairs,
-        EXISTS(SELECT FROM group_commitments WHERE offer=g.id AND conversation=? AND owner=?) AS committed
-        FROM group_offers g JOIN experiences e ON e.id=g.experience WHERE e.published AND deadline>now() ORDER BY deadline
-        """,conversation,u);
+            SELECT g.*,e.title,EXISTS(SELECT FROM group_commitments WHERE offer=g.id AND conversation=? AND owner=?) AS committed
+            FROM group_progress g JOIN experiences e ON e.id=g.experience WHERE e.published AND g.deadline>now()
+            AND g.state IN ('collecting','unlocked') ORDER BY g.deadline
+            """,conversation,u);
     }
     @PostMapping("/groups/{id}/{conversation}") void commit(@AuthenticationPrincipal Jwt j,@PathVariable long id,@PathVariable long conversation){
-        long u=ops.user(j);guard.conversation(conversation,u);db.update("INSERT INTO group_commitments SELECT id,?,? FROM group_offers WHERE id=? AND deadline>now() ON CONFLICT DO NOTHING",conversation,u,id);
+        long u=ops.user(j);guard.conversation(conversation,u);db.update("INSERT INTO group_commitments SELECT id,?,? FROM group_offers WHERE id=? AND deadline>now() AND state IN ('collecting','unlocked') ON CONFLICT DO NOTHING",conversation,u,id);
     }
 }

@@ -18,12 +18,12 @@ class DateLab {
     long who(Jwt j){return Long.parseLong(j.getSubject());}
     @GetMapping List<Map<String,Object>> catalog(){
         return db.queryForList("""
-            SELECT e.id,e.title,e.category,e.location,e.distance_km,e.public_venue,e.minutes,e.price,(SELECT min(coalesce(s.drop_price,e.price)) FROM experience_slots s WHERE s.experience=e.id AND s.deadline>now() AND s.release_at<=now()) AS from_price,e.description,e.listing_limit,e.accessible,e.image IS NOT NULL AS has_image,pc.reference_price,pc.source,pc.package_details,pc.verified_at,p.name AS studio,(SELECT avg(r.stars) FROM booking_reviews r JOIN date_bookings b ON b.id=r.booking
+            SELECT e.id,e.title,e.category,e.location,e.distance_km,e.public_venue,e.minutes,e.price,(SELECT min(coalesce(s.drop_price,e.price)) FROM experience_slots s WHERE s.experience=e.id AND s.deadline>now() AND s.release_at<=now() AND %s>0) AS from_price,e.description,e.listing_limit,e.accessible,e.image IS NOT NULL AS has_image,pc.reference_price,pc.source,pc.package_details,pc.verified_at,p.name AS studio,(SELECT avg(r.stars) FROM booking_reviews r JOIN date_bookings b ON b.id=r.booking
             JOIN experience_slots s ON s.id=b.slot WHERE s.experience=e.id) AS rating,(SELECT count(*) FROM booking_reviews r JOIN date_bookings b ON b.id=r.booking JOIN experience_slots s ON s.id=b.slot WHERE s.experience=e.id) AS review_count
             FROM experiences e JOIN experience_providers p ON p.id=e.provider LEFT JOIN price_comparisons pc ON pc.experience=e.id WHERE published ORDER BY price
-            """);
+            """.formatted(STOCK));
     }
-    static final String STOCK="s.capacity-(SELECT count(*) FROM date_bookings b WHERE b.slot=s.id AND (b.status IN ('confirmed','completed') OR (b.status='pending' AND b.expires_at>now())))";
+    static final String STOCK="s.capacity-(SELECT count(*) FROM date_bookings b WHERE b.slot=s.id AND (b.status IN ('confirmed','completed') OR (b.status IN ('pending','group_pending') AND b.expires_at>now())))";
     @GetMapping("/available") List<Long> available(@RequestParam java.time.LocalDate day){
         return db.queryForList("SELECT DISTINCT s.experience FROM experience_slots s JOIN experiences e ON e.id=s.experience WHERE e.published AND s.release_at<=now() AND s.deadline>now() AND (s.starts_at AT TIME ZONE 'Asia/Kolkata')::date=? AND "+STOCK+">0",Long.class,day);
     }
@@ -46,17 +46,21 @@ class DateLab {
         if(conversation!=null){
             // The pair already holds its connection lock. Only their eligible terms can lower the price.
             var terms=db.queryForList("""
-                SELECT price,label FROM (
-                 SELECT g.price,'Group Unlock' AS label FROM group_offers g WHERE g.experience=? AND g.deadline>now()
+                SELECT * FROM (
+                 SELECT g.price,'Group Unlock' AS label,g.id AS offer_id,g.threshold,g.deadline FROM group_offers g
+                 JOIN experience_slots s ON s.experience=g.experience WHERE s.id=? AND g.deadline<s.starts_at
+                 AND g.deadline>now() AND g.state IN ('collecting','unlocked')
                  AND (SELECT count(*) FROM group_commitments WHERE offer=g.id AND conversation=?)=2
-                 AND (SELECT count(*) FROM (SELECT cc.conversation FROM group_commitments cc JOIN conversations c ON c.id=cc.conversation
-                   WHERE cc.offer=g.id AND NOT c.closed GROUP BY cc.conversation HAVING count(*)=2) committed)>=g.threshold
                  UNION ALL
-                 SELECT b.price,'Provider offer' FROM provider_bids b JOIN reverse_requests r ON r.id=b.request
+                 SELECT b.price,'Provider offer',NULL,NULL,NULL FROM provider_bids b JOIN reverse_requests r ON r.id=b.request
                  WHERE b.slot=? AND r.owner=? AND r.preferred>=current_date
-                ) terms WHERE price>=? AND price<? ORDER BY price LIMIT 1
-                """,row.get("experience"),conversation,slot,user,row.get("payout"),row.get("price"));
-            if(!terms.isEmpty()){row.put("price",terms.getFirst().get("price"));row.put("offer",terms.getFirst().get("label"));}
+                ) terms WHERE price>=? AND price<? ORDER BY price,offer_id NULLS FIRST LIMIT 1
+                """,slot,conversation,slot,user,row.get("payout"),row.get("price"));
+            if(!terms.isEmpty()){
+                var term=terms.getFirst();
+                row.put("price",term.get("price"));row.put("offer",term.get("label"));
+                row.put("groupId",term.get("offer_id"));row.put("threshold",term.get("threshold"));row.put("deadline",term.get("deadline"));
+            }
         }
         var balances=new HashMap<String,Integer>();
         db.queryForList("SELECT kind,sum(remaining) AS amount FROM seed_balances WHERE wallet=? AND (expires_at IS NULL OR expires_at>now()) GROUP BY kind",w).forEach(b->balances.put((String)b.get("kind"),((Number)b.get("amount")).intValue()));
@@ -69,15 +73,19 @@ class DateLab {
         row.put("maximum",promotional+partner+purchased);row.put("promoCap",promotional);row.put("partnerCap",partner);
         return row;
     }
-    @GetMapping("/quote/{slot}") Map<String,Object> preview(@AuthenticationPrincipal Jwt j,@PathVariable long slot,@RequestParam(required=false) Long conversation){if(conversation!=null)connections.conversation(conversation,who(j));var q=quote(who(j),slot,conversation);return Map.of("price",q.get("price"),"maximum",q.get("maximum"),"offer",q.getOrDefault("offer","Unfold exclusive"));}
-    record Proposal(long conversation,long slot,@Min(0) int seeds,boolean split,int quotedPrice){}
+    @GetMapping("/quote/{slot}") Map<String,Object> preview(@AuthenticationPrincipal Jwt j,@PathVariable long slot,@RequestParam(required=false) Long conversation){if(conversation!=null)connections.conversation(conversation,who(j));var q=quote(who(j),slot,conversation);var result=new HashMap<String,Object>();for(String key:List.of("price","maximum","threshold","deadline","groupId"))if(q.get(key)!=null)result.put(key,q.get(key));result.put("offer",q.getOrDefault("offer","Unfold exclusive"));return result;}
+    record Proposal(long conversation,long slot,@Min(0) int seeds,boolean split,int quotedPrice,Long groupId){}
     @PostMapping("/proposals") UUID propose(@AuthenticationPrincipal Jwt j,@Valid @RequestBody Proposal p){
         gateway.simulation();long u=who(j);var c=connections.conversation(p.conversation(),u);
+        if(p.groupId()!=null)db.queryForMap("SELECT id FROM group_offers WHERE id=? AND state IN ('collecting','unlocked') AND deadline>now() FOR UPDATE",p.groupId());
         var q=quote(u,p.slot(),p.conversation());
+        if(!Objects.equals(q.get("groupId"),p.groupId()))throw Seeds.conflict("Review the current offer and refund terms.");
+
         if(!mutual(p.conversation(),((Number)q.get("experience")).longValue()))throw Seeds.conflict("Both people must select this experience first.");
         if(p.seeds()>(int)q.get("maximum")||p.quotedPrice()!=(int)q.get("price"))throw Seeds.conflict("Refresh your checkout quote.");
-        var existing=db.queryForList("SELECT id FROM date_bookings WHERE conversation=? AND slot=? AND status IN ('pending','confirmed','proposed','completed')",p.conversation(),p.slot());
+        var existing=db.queryForList("SELECT id FROM date_bookings WHERE conversation=? AND slot=? AND status IN ('pending','confirmed','proposed','group_pending','completed')",p.conversation(),p.slot());
         if(!existing.isEmpty())return (UUID)existing.getFirst().get("id");
+        if(p.groupId()!=null&&db.queryForObject("SELECT EXISTS(SELECT FROM date_bookings WHERE group_offer=? AND conversation=? AND status IN ('proposed','pending','group_pending','confirmed','completed'))",Boolean.class,p.groupId(),p.conversation()))throw Seeds.conflict("Your pair already has a booking for this group offer.");
         UUID id=UUID.randomUUID();
         db.update("""
             INSERT INTO date_bookings(id,conversation,payer,guest,slot,price,payout,fees,seeds,payable,savings,split,status,expires_at,redemption)
@@ -85,11 +93,12 @@ class DateLab {
             """,id,p.conversation(),u,connections.other(c,u),p.slot(),q.get("price"),q.get("payout"),q.get("fees"),p.seeds(),p.quotedPrice()-p.seeds()*100,p.seeds()*100,p.split(),UUID.randomUUID(),p.slot());
         int promo=Math.min(p.seeds(),(int)q.get("promoCap"));
         int partner=Math.min(p.seeds()-promo,(int)q.get("partnerCap"));
-        db.update("UPDATE date_bookings SET promotional=?,partner_funded=?,purchased=? WHERE id=?",promo,partner,p.seeds()-promo-partner,id);
+        db.update("UPDATE date_bookings SET promotional=?,partner_funded=?,purchased=?,group_offer=?,expires_at=least(expires_at,(SELECT deadline FROM group_offers WHERE id=?)) WHERE id=?",promo,partner,p.seeds()-promo-partner,p.groupId(),p.groupId(),id);
         db.update("UPDATE date_bookings SET savings=savings+greatest(0,coalesce((SELECT reference_price FROM price_comparisons WHERE experience=? AND verified_at>now()-interval '30 days'),price)-price) WHERE id=?",q.get("experience"),id);
         return id;
     }
     Map<String,Object> booking(UUID id,long user){
+        db.queryForList("SELECT g.id FROM group_offers g JOIN date_bookings b ON b.group_offer=g.id WHERE b.id=? AND (b.payer=? OR b.guest=?) FOR UPDATE OF g",id,user,user);
         return db.queryForMap("SELECT * FROM date_bookings WHERE id=? AND (payer=? OR guest=?) FOR UPDATE",id,user,user);
     }
     @PostMapping("/bookings/{id}/confirm") void confirm(@AuthenticationPrincipal Jwt j,@PathVariable UUID id){
@@ -109,7 +118,7 @@ class DateLab {
         if(first.get("conversation")==null)throw Seeds.conflict("Connection ended.");
         connections.conversation(((Number)first.get("conversation")).longValue(),u);
         var b=booking(id,u);
-        if("confirmed".equals(b.get("status")))return;
+        if(List.of("group_pending","confirmed").contains(b.get("status")))return;
         if(!"pending".equals(b.get("status"))||!db.queryForObject("SELECT expires_at>now() FROM date_bookings WHERE id=?",Boolean.class,id))throw Seeds.conflict("Reservation unavailable.");
         long payer=(long)b.get("payer");boolean split=(boolean)b.get("split");
         if(!split&&u!=payer)throw Seeds.conflict("The proposer selected full payment.");
@@ -118,13 +127,19 @@ class DateLab {
         db.update("INSERT INTO booking_payments VALUES (?,?,?,'paid') ON CONFLICT DO NOTHING",id,seeds.wallet(u),amount);
         if(db.queryForObject("SELECT count(*) FROM booking_payments WHERE booking=?",Integer.class,id)==(split?2:1)){
             var q=quote(payer,(long)b.get("slot"),(Long)b.get("conversation"));
-            if((int)b.get("seeds")>(int)q.get("maximum")||!q.get("price").equals(b.get("price"))||!q.get("payout").equals(b.get("payout"))||!q.get("fees").equals(b.get("fees")))throw Seeds.conflict("Checkout changed. Cancel this reservation and request a new quote.");
+            if(!Objects.equals(b.get("group_offer"),q.get("groupId"))||(int)b.get("seeds")>(int)q.get("maximum")||!q.get("price").equals(b.get("price"))||!q.get("payout").equals(b.get("payout"))||!q.get("fees").equals(b.get("fees")))throw Seeds.conflict("Checkout changed. Cancel this reservation and request a new quote.");
             if((int)b.get("promotional")>(int)q.get("promoCap")||(int)b.get("partner_funded")>(int)q.get("partnerCap")||((int)b.get("purchased")>0&&!purchasedEnabled))throw Seeds.conflict("Eligible Seed balances changed. Request a new quote.");
             long wallet=seeds.wallet(payer);
             seeds.spend(wallet,(int)b.get("promotional"),"DateLab discount",id.toString(),List.of("promotional"));
             seeds.spend(wallet,(int)b.get("partner_funded"),"DateLab discount",id.toString(),List.of("partner"),(long)q.get("provider"));
             seeds.spend(wallet,(int)b.get("purchased"),"DateLab discount",id.toString(),List.of("purchased"));
-            db.update("UPDATE date_bookings SET status='confirmed' WHERE id=?",id);
+            Long group=(Long)b.get("group_offer");
+            if(group==null)db.update("UPDATE date_bookings SET status='confirmed' WHERE id=?",id);
+            else {
+                db.update("UPDATE date_bookings SET status='group_pending',expires_at=(SELECT deadline FROM group_offers WHERE id=?) WHERE id=?",group,id);
+                db.update("UPDATE group_offers SET state='unlocked' WHERE id=? AND state='collecting' AND threshold<=(SELECT pairs FROM group_progress WHERE id=?)",group,group);
+                db.update("UPDATE date_bookings SET status='confirmed' WHERE group_offer=? AND status='group_pending' AND EXISTS(SELECT FROM group_offers WHERE id=? AND state='unlocked')",group,group);
+            }
             db.update("UPDATE ad_events SET booking=? WHERE id=(SELECT a.id FROM ad_events a JOIN ad_campaigns c ON a.campaign=c.id WHERE a.wallet=? AND c.experience=? AND a.booking IS NULL AND clicked_at>now()-interval '7 days' ORDER BY clicked_at DESC LIMIT 1)",id,seeds.wallet(payer),q.get("experience"));
         }
     }
@@ -139,15 +154,21 @@ class DateLab {
         if("completed".equals(b.get("status"))||!db.queryForObject("SELECT starts_at>now() FROM experience_slots WHERE id=?",Boolean.class,b.get("slot")))throw Seeds.conflict("Free cancellation ends when the experience starts.");
         reverse(id,"cancelled");
     }
+    void reverseGroup(long group,String state){
+        // Caller holds the offer lock before locking its outstanding bookings.
+        for(UUID id:db.queryForList("SELECT id FROM date_bookings WHERE group_offer=? AND status IN ('proposed','pending','group_pending','confirmed') ORDER BY id FOR UPDATE",UUID.class,group))reverse(id,state);
+        db.update("UPDATE group_offers SET state=? WHERE id=?",state,group);
+    }
     @Scheduled(fixedDelay=30000) void expire(){
+        for(long group:db.queryForList("SELECT id FROM group_offers WHERE state='collecting' AND deadline<=now() ORDER BY id FOR UPDATE SKIP LOCKED",Long.class))reverseGroup(group,"expired");
         for(UUID id:db.queryForList("SELECT id FROM date_bookings WHERE status IN ('pending','proposed') AND expires_at<=now() FOR UPDATE SKIP LOCKED",UUID.class))reverse(id,"expired");
     }
     @GetMapping("/bookings") List<Map<String,Object>> history(@AuthenticationPrincipal Jwt j){
         return db.queryForList("""
-            SELECT b.id,b.payer,b.guest,b.status,b.split,b.payable,b.seeds,b.price,b.savings,b.expires_at,s.starts_at,e.id AS experience,e.title,(SELECT plan FROM date_itineraries WHERE booking=b.id) AS itinerary,
+            SELECT b.id,b.group_offer,g.threshold AS group_threshold,g.deadline AS group_deadline,b.payer,b.guest,b.status,b.split,b.payable,b.seeds,b.price,b.savings,b.expires_at,s.starts_at,e.id AS experience,e.title,(SELECT plan FROM date_itineraries WHERE booking=b.id) AS itinerary,
             CASE WHEN b.status='confirmed' THEN b.redemption END AS ticket,
             EXISTS(SELECT FROM booking_payments bp JOIN wallets w ON bp.owner=w.id WHERE bp.booking=b.id AND w.owner=? AND bp.status='paid') AS paid
-            FROM date_bookings b JOIN experience_slots s ON s.id=b.slot JOIN experiences e ON e.id=s.experience
+            FROM date_bookings b LEFT JOIN group_offers g ON g.id=b.group_offer JOIN experience_slots s ON s.id=b.slot JOIN experiences e ON e.id=s.experience
             WHERE b.payer=? OR b.guest=? ORDER BY b.created_at DESC
             """,who(j),who(j),who(j));
     }

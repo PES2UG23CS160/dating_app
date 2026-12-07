@@ -60,3 +60,6 @@
 .biz-signout{min-height:38px;padding:7px 14px}
 @media(max-width:900px){.biz-metrics-grid,.biz-grid-2{grid-template-columns:1fr}}
 @media(max-width:640px){.biz-form-grid{grid-template-columns:1fr}.biz-span-2{grid-column:auto}}
+
+.catalogue-skeleton{min-height:235px;background:#fbf7ef}.catalogue-skeleton div,.catalogue-skeleton i{display:block;background:#e3ddd2}.catalogue-skeleton div{height:155px}.catalogue-skeleton i{height:.9rem;width:60%;margin:1rem;border-radius:.4rem}.catalogue-skeleton i:last-child{width:38%}
+@media(prefers-reduced-motion:no-preference){.catalogue-skeleton{animation:catalogue-pulse 1.4s ease-in-out infinite alternate}@keyframes catalogue-pulse{to{opacity:.55}}}
