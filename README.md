@@ -181,7 +181,7 @@ stateDiagram-v2
 
 - **Inventory Locking (`STOCK` expression in [DateLab.java](backend/src/main/java/com/unfold/DateLab.java#L26))**:
 
-$$\text{available} = \text{capacity} - \text{count}\big(\text{confirmed} \cup \text{completed} \cup \{\text{pending} \mid \text{expires\_at} > \text{now}()\}\big)$$
+Available places equal slot capacity minus the number of bookings that occupy a place. Each `confirmed` or `completed` booking counts. A `pending` or `group_pending` booking counts only while `expires_at > now()`.
 
 `confirm()` acquires `FOR UPDATE` on the `experience_slots` row and re-evaluates `STOCK` to serialize concurrent last-slot bookings across competing pairs (`[200, 409]`).
 
